@@ -94,6 +94,7 @@ Build / run entry point (unified-layout version)
 
   ./run.sh help                 show this text
   ./run.sh setup-repos          clone the 6 upstream repositories and pin them to the paper's commits (~430MB)
+  ./run.sh setup-artifact       clone the official artifact (go-concurrency-bugs) that parse/audit need
   ./run.sh check-pins           verify the 6 repositories sit on the commits recorded in data/repo.lock.tsv
   ./run.sh parse                official artifact -> data/bug_table_*.csv, bugs_master.csv
   ./run.sh env-report           environment and snapshot summary -> results/out/p0_env_report.md
@@ -122,6 +123,21 @@ case "${1:-help}" in
     bash "$HERE/00_pin_exact.sh" || exit 1
     echo
     echo "[i] cloning and pinning done. Next run: ./run.sh check-pins"
+    ;;
+
+  setup-artifact)
+    # The official artifact is not redistributed here (copyright stays with the authors), so a clean clone has to
+    # fetch it before parse/audit/test can run. It lives at $ARTIFACT, which .gitignore excludes.
+    if [[ -d "$ARTIFACT" ]]; then
+      echo "[i] artifact already present: $ARTIFACT"
+    else
+      echo "[>] cloning the official artifact into $ARTIFACT"
+      git clone --depth 1 https://github.com/system-pclub/go-concurrency-bugs.git "$ARTIFACT" || exit 1
+    fi
+    if git -C "$ARTIFACT" rev-parse --short HEAD >/dev/null 2>&1; then
+      echo "[i] artifact commit: $(git -C "$ARTIFACT" rev-parse HEAD)"
+    fi
+    echo "[i] artifact ready. Next run: ./run.sh parse (or ./run.sh test)"
     ;;
 
   check-pins)

@@ -13,7 +13,7 @@ RUN    := bash code/harness/run.sh
 PYTHON ?=
 
 .DEFAULT_GOAL := help
-.PHONY: help setup setup-repos check-pins parse env-report goast mine static \
+.PHONY: help setup setup-repos setup-artifact check-pins parse env-report goast mine static \
         compare static-all feasibility audit test doctor cases case extension clean
 
 help:  ## show all targets
@@ -27,10 +27,13 @@ help:  ## show all targets
 
 ## ---------------------------------------------------------------- environment and data
 
-setup: setup-repos check-pins  ## one-shot deployment: fetch the 6 upstream repos + verify commit pins
+setup: setup-repos setup-artifact check-pins  ## one-shot deployment: 6 upstream repos + official artifact + pin check
 
 setup-repos:  ## clone the 6 upstream repositories and pin them to the paper's commits (about 430MB)
 	$(RUN) setup-repos
+
+setup-artifact:  ## clone the official artifact (go-concurrency-bugs) that parse/audit/test need
+	$(RUN) setup-artifact
 
 check-pins:  ## verify the 6 repos sit on the commits recorded in data/repo.lock.tsv
 	$(RUN) check-pins

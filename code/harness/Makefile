@@ -7,13 +7,16 @@ SHELL := /usr/bin/env bash
 RUN   := bash run.sh
 
 .DEFAULT_GOAL := help
-.PHONY: help setup-repos check-pins parse env-report goast mine static compare static-all feasibility audit test clean
+.PHONY: help setup-repos setup-artifact check-pins parse env-report goast mine static compare static-all feasibility audit test clean
 
 help:            ## show all targets
 	@$(RUN) help
 
 setup-repos:     ## clone the 6 upstream repositories and pin them to the paper's commits
 	@$(RUN) setup-repos
+
+setup-artifact:  ## clone the official artifact (go-concurrency-bugs) that parse/audit/test need
+	@$(RUN) setup-artifact
 
 check-pins:      ## verify the repos sit on the commits recorded in repo.lock.tsv
 	@$(RUN) check-pins

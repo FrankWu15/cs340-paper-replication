@@ -77,7 +77,7 @@
 | Table 8 | deadlock detector 2/21 | only `boltdb-392/results/race_check.txt` (10/10) in the repository | 🟡 1/13 | local `ALL/11-18` had 6/13 measured (split by kind), **not pushed** |
 | Table 9 | non-blocking cause distribution | none | ❌ | statistics script missing |
 | Table 10 / 11 | non-blocking fix strategies + lift | none | ❌ | same |
-| Table 12 | `-race` 10/20 | etcd#4997 RACE 20/20, k8s#9926 RACE 20/20, grpc#1667 ×3 | 🟡 3/6 | lacked 100-run statistics and the first-hit index |
+| Table 12 | `-race` 10/20 | etcd#4997 RACE 20/20, k8s#9926 RACE 20/20, grpc#1667 ×3 | 🟡 3/6 (later **5/9**, upstream 1/4 — see `COMPLETION-STATUS.md` §3) | lacked 100-run statistics and the first-hit index |
 | Fig 2 / Fig 3 | creation-site evolution over time | none | ❌ | the tail of P2 had not been plotted |
 | Fig 4 | bug lifetime | `report/appendix/p6_lifecycle.md` + `fig4_bug_lifetime.svg`, 63/171 bugs (3/6 applications) | ✅ reduced scale | missing the docker/k8s/cockroachdb applications (partial clones lack the local blobs) |
 | §4 | reproduce the 41 | **25 bug points** in the repository, of which **14 fall within the paper's 41** (blocking 10/21, non-blocking 4/20) | 🟡 14/41 | another 11 are outside the set and cannot fill the numerator |

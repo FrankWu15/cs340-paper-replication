@@ -296,16 +296,29 @@ bash code/harness/00_setup_repos.sh
 bash code/harness/00_pin_exact.sh
 ```
 
-Or use the root Makefile (equivalent): `make setup`
+Or use the root Makefile (equivalent): `make setup-repos`
 
-**Step 6 — Verify the deployment (if this step fails, every number afterwards is untrustworthy)**
+**Step 6 — Clone the official artifact (a few MB, seconds)**
+
+The artifact is not redistributed here (the copyright stays with its authors), so a clean clone must fetch it;
+`parse`, `audit` and `test` all read it. It lands in `go-concurrency-bugs-master/`, which `.gitignore` excludes.
+
+```bash
+bash code/harness/run.sh setup-artifact
+# or: make setup-artifact
+# expected: "[i] artifact commit: <40-hex sha>" — record that sha if you need to pin the artifact too
+```
+
+**Step 7 — Verify the deployment (if this step fails, every number afterwards is untrustworthy)**
 
 ```bash
 python3 code/analysis/check_pins.py     # expected: 6/6 repositories with commit counts matching paper Table 1
 make test                               # check-pins + artifact parsing
 ```
 
-**Step 7 — Build the bug tables and run the first case to validate the environment**
+`make setup` runs Steps 5–7 in one go (6 repositories + artifact + pin check).
+
+**Step 8 — Build the bug tables and run the first case to validate the environment**
 
 ```bash
 python3 code/analysis/00_parse_artifact.py       # -> data/bug_table_*.csv, data/bugs_master.csv
@@ -313,7 +326,7 @@ cd code/cases/blocking/boltdb-392 && bash scripts/run_experiments.sh
 # expected: "fatal error: all goroutines are asleep - deadlock!" on the buggy side, 10 rounds in about 100 seconds
 ```
 
-**Step 8 — Run whatever you need afterwards**
+**Step 9 — Run whatever you need afterwards**
 
 ```bash
 make cases                              # list the 33 cases
