@@ -1,58 +1,58 @@
-# CS340 研究论文复现 · 小组交付
+# CS340 Research Paper Replication — Team Deliverable
 
-## CS340 Research Paper Replication
+Macau University of Science and Technology · CS340 Research Paper Replication (AY 2026–2027)
 
-澳门科技大学 CS340 课程论文复现项目（2026–2027 学年）
-Macau University of Science and Technology, CS340 Research Paper Replication (AY 2026–2027)
+Paper: *Understanding Real-World Concurrency Bugs in Go* (Tu, Liu, Song, Zhang; ASPLOS'19)
+Artifact: <https://github.com/system-pclub/go-concurrency-bugs>
 
-复现论文：*Understanding Real-World Concurrency Bugs in Go*（Tu, Liu, Song, Zhang; ASPLOS'19）
-数据集：<https://github.com/system-pclub/go-concurrency-bugs>
+> **Status (2026-11-22).** Of the **41** bugs the paper marks as reproduced, we completed **24 (59%)**:
+> blocking **17/21 (81%)**, non-blocking **7/20 (35%)**. Of the paper's 19 experiments,
+> **9 tables are deliverable, 6 of them identical to the paper cell by cell**; the two detector
+> experiments (Table 8 / Table 12) have real measurements but smaller denominators than the paper.
+> Per-bug detail: [docs/REPRODUCTION-TABLE.md](docs/REPRODUCTION-TABLE.md).
 
-> **当前进度（2026-11-22）**　论文标记为「已复现」的 **41 条**目标中完成 **24 条（59%）**；
-> blocking **17/21（81%）**、non-blocking **7/20（35%）**。论文 19 项实验里
-> **9 张表可以直接交付、其中 6 张逐格与论文一致**；两个检测器实验（Table 8 / Table 12）
-> 有实测，但分母比论文小。逐条清单见 [docs/REPRODUCTION-TABLE.md](docs/REPRODUCTION-TABLE.md)。
+The repository has exactly one layout: the four members' outputs are merged, with **one self-contained
+directory per bug, split into blocking / non-blocking** (33 directories, 35 bug points). Where a new
+file belongs is defined in [docs/PLACEMENT.md](docs/PLACEMENT.md); where the old material went is
+recorded in [docs/MIGRATION.md](docs/MIGRATION.md).
 
-本仓库只有一套结构：四位成员的产出已合并为统一布局，**一条 bug 一个自包含目录，按 blocking /
-non-blocking 分两类**（33 个目录、35 个 bug 点）。往哪个目录放文件见 [docs/PLACEMENT.md](docs/PLACEMENT.md)，
-旧材料搬到哪去了见 [docs/MIGRATION.md](docs/MIGRATION.md)。
+## Team Members
 
-## 组员 / Team Members
-
-| GitHub | 姓名 Name | 学号 Student ID |
+| GitHub | Name | Student ID |
 |---|---|---|
-| FrankWu15 | 吴德诚 Wu Decheng | 1240012684 |
-| Dream1ng318 | 朱奕铭 Zhu Yiming | 1240012557 |
-| icecream1293 | 李振炜 Li Zhenwei | 1240012318 |
-| Semliii | 许汝轩 Xu Ruxuan | 1240011357 |
+| FrankWu15 | Wu Decheng | 1240012684 |
+| DreamingZhu111 | Zhu Yiming | 1240012557 |
+| icecream1293 | Li Zhenwei | 1240012318 |
+| Semliii | Xu Ruxuan | 1240011357 |
 
-## 复现论文 / Selected Paper
+## Selected Paper
 
-- **论文 / Title**: Understanding Real-World Concurrency Bugs in Go (ASPLOS 2019)
-- **作者 / Authors**: Tengfei Tu, Xiaoyu Liu, Linhai Song, Yiying Zhang
-- **论文链接 / Paper**: <https://songlh.github.io/paper/go-study.pdf>
-- **官方代码 / Artifacts**: <https://github.com/system-pclub/go-concurrency-bugs>
+- **Title**: Understanding Real-World Concurrency Bugs in Go (ASPLOS 2019)
+- **Authors**: Tengfei Tu, Xiaoyu Liu, Linhai Song, Yiying Zhang
+- **Paper**: <https://songlh.github.io/paper/go-study.pdf>
+- **Official artifacts**: <https://github.com/system-pclub/go-concurrency-bugs>
 
-## 时间节点 / Milestones
+## Milestones
 
-- 组队截止 Team formation: 2026-10-25
-- 换论文截止 Paper change deadline: 2026-11-01
-- 最终答辩 Final presentation: 2026-12-01
-- 每周 commit 检查 Weekly TA check: 每周日 23:59 / Every Sunday 23:59
+- Team formation: 2026-10-25
+- Paper change deadline: 2026-11-01
+- Final presentation: 2026-12-01
+- Weekly TA commit check: every Sunday 23:59
 
 ---
 
-# 一、现在做到哪了
+# 1. Where We Stand
 
-## 1.1 一句话
+## 1.1 In One Sentence
 
-论文从 171 个 bug 中挑出 41 个做复现实验（blocking 21 + non-blocking 20），我们复现了其中 **24 个**，
-并把「复现形态」分成两栏记录——**真实源码跑通 11 条，最小复现体 8 条，另有 5 条早期案件没有形态记录**。
-这个分栏是刻意保留的，理由见第三节。
+Out of the 171 bugs in the paper, 41 were selected for reproduction experiments (blocking 21 +
+non-blocking 20); we reproduced **24** of them, and we record the **reproduction form** in two
+separate columns — **11 run against real upstream source, 8 as minimal reproducers, and 5 early
+cases with no recorded form**. The split is deliberate; the reason is in Section 3.
 
-## 1.2 按应用
+## 1.2 By Application
 
-| 应用 | 论文目标 | 已复现 | 覆盖率 | 未做 |
+| App | Paper targets | Reproduced | Coverage | Remaining |
 |---|---:|---:|---:|---:|
 | etcd | 13 | 6 | 46% | 7 |
 | grpc-go | 10 | 7 | 70% | 3 |
@@ -60,271 +60,303 @@ non-blocking 分两类**（33 个目录、35 个 bug 点）。往哪个目录放
 | docker | 8 | 5 | 63% | 3 |
 | kubernetes | 4 | 2 | 50% | 2 |
 | cockroachdb | 2 | 1 | 50% | 1 |
-| **合计** | **41** | **24** | **59%** | **17** |
+| **Total** | **41** | **24** | **59%** | **17** |
 
-## 1.3 按类型
+## 1.3 By Type
 
-| 类型 | 论文目标 | 已复现 | 覆盖率 | 未做 |
+| Type | Paper targets | Reproduced | Coverage | Remaining |
 |---|---:|---:|---:|---:|
 | blocking | 21 | 17 | 81% | 4 |
 | non-blocking | 20 | 7 | 35% | 13 |
-| **合计** | **41** | **24** | **59%** | **17** |
+| **Total** | **41** | **24** | **59%** | **17** |
 
-差距几乎全在 non-blocking。原因有两条，都在文档里有据可查：
+The gap is almost entirely on the non-blocking side. There are two reasons, both documented:
 
-1. 竞争类 bug 依赖 `-race` 在特定 Go 版本组合上暴露，而本机 `go build -race` 的产物启动即
-   `0xC0000139`（race 运行时 DLL 缺失），只能用「可观测不变量」替代取证；
-2. non-blocking 的触发窗口比 blocking 窄，3 次采样经常抽不到，需要几十到上百轮。
+1. race bugs need `-race` on a matching Go version to surface, and on our machine a
+   `go build -race` binary dies at startup with `0xC0000139` (missing race runtime DLL), so we had to
+   use observable invariants instead;
+2. non-blocking bugs have narrower trigger windows than blocking ones; three samples often miss them
+   and tens to hundreds of runs are needed.
 
-## 1.4 仓库里的 bug 点比 24 多
+## 1.4 The Repository Holds More Bug Points Than 24
 
-仓库累计 **35 个 bug 点**，其中 24 条落在论文这 41 条内，另外 **11 条在集合外**
-（`defdb743c`、`1cc69980`、etcd#6873、etcd double-lock、k8s#62464、#20697、etcd#4997、
-grpc#1546、k8s#9926、docker `0d9e543`、Moby#16309）。集合外的**不计入分子**——这是口径问题，
-不是谦虚：论文的 41 条是一个特定子集，把集合外的工作算进覆盖率就是虚报。
+The repository accumulates **35 bug points**: 24 fall inside the paper's 41, and **11 are outside the
+set** (`defdb743c`, `1cc69980`, etcd#6873, etcd double-lock, k8s#62464, #20697, etcd#4997, grpc#1546,
+k8s#9926, docker `0d9e543`, Moby#16309). Out-of-set work is **not counted in the numerator** — that is
+a question of definition, not modesty: the paper's 41 are a specific subset, and counting anything
+else towards coverage would be overstating.
 
 ---
 
-# 二、与原论文的逐项对照
+# 2. Experiment-by-Experiment Comparison with the Paper
 
-论文一共 19 项实验活动。下面按「对得上 / 有差距 / 与论文不一致 / 没做」四类分开讲，
-每一类的判定标准写在标题里。
+The paper reports 19 experimental activities. They are split below into four groups — matches, falls
+short, disagrees, and not done — and the criterion of each group is stated in its heading.
 
-## 2.1 对得上的（11 项实验 / 9 张表，可直接交付）
+## 2.1 What Matches (11 experiments / 9 tables, deliverable)
 
-| # | 论文实验 | 论文产出 | 我们的结果 | 偏差 / 判定 |
+| # | Paper experiment | Paper artifact | Our result | Deviation / verdict |
 |---:|---|---|---|---|
-| 1 | 六个应用的元信息 | Table 1 | 逐仓库回溯到 commit 数与论文相等的切点 | **6/6 完全相等，0 误差** |
-| 2 | goroutine 创建点 | Table 2 | `goast` 走 AST（非正则）统计六个仓库 | Total 列**平均绝对偏差 4.5%** |
-| 3 | 二维分类 | Table 5 | 用 artifact 标签重算 | 与原表一致 |
-| 4 | 并发原语用量 | Table 4 | 同上工具统计 Mutex / chan | **Mutex 合计 +1.8%、chan −8.1%** |
-| 5 | blocking 致因分布 | Table 6 | artifact 两张 one-hot 表交叉统计 | **6×6 逐格一致，0 处差异** |
-| 6 | blocking 修复策略 + lift | Table 7 | 同上 | 逐格一致；lift Mutex×Moves **1.52**、Chan×Adds **1.42** 与论文同值 |
-| 7 | non-blocking 致因分布 | Table 9 | 同上 | **6×6 逐格一致** |
-| 8 | non-blocking 修复策略 + lift | Table 10 / 11 | 同上 | 逐格一致；anon.×Data Private **2.23**、chan×Moves **2.21** 同值 |
-| 9 | 原语比例时间演化 | Fig 2 / Fig 3 | 6 应用 × 14 季度 | 逐点偏差 **0.5–3.3 pp** |
-| 10 | gRPC-C 与 gRPC-Go 对照 | §3.1、Table 4 | v1.11/v1.12 源码实测 | C 侧 **746 精确命中**（论文 746），Go 侧 771（−1.9%） |
+| 1 | Metadata of the six applications | Table 1 | Walked each repository back to the cut where the commit count equals the paper's | **6/6 exactly equal, zero error** |
+| 2 | Goroutine creation sites | Table 2 | `goast` walks the AST (not regex) over the six repos | Total column **mean absolute deviation 4.5%** |
+| 3 | Two-dimensional classification | Table 5 | Recomputed from artifact labels | Identical to the original table |
+| 4 | Concurrency primitive usage | Table 4 | Same tool, counts Mutex / chan | **Mutex total +1.8%, chan −8.1%** |
+| 5 | Blocking cause distribution | Table 6 | Cross-tabulated from the artifact's two one-hot tables | **6×6 identical, 0 cells differ** |
+| 6 | Blocking fix strategies + lift | Table 7 | Same | Cell-for-cell identical; lift Mutex×Moves **1.52**, Chan×Adds **1.42**, same as the paper |
+| 7 | Non-blocking cause distribution | Table 9 | Same | **6×6 identical** |
+| 8 | Non-blocking fix strategies + lift | Table 10 / 11 | Same | Cell-for-cell identical; anon.×Data Private **2.23**, chan×Moves **2.21**, same |
+| 9 | Primitive-ratio evolution | Fig 2 / Fig 3 | 6 applications × 14 quarters | Per-point deviation **0.5–3.3 pp** |
+| 10 | gRPC-C vs gRPC-Go | §3.1, Table 4 | Measured on v1.11/v1.12 source | C side **exactly 746**, matching the paper; Go side 771 (−1.9%) |
 
-这 10 行覆盖论文 19 项里的 11 项（Table 10 与 11、Fig 2 与 3 各算两项），
-共同点是**只依赖源码与 artifact 标注，不依赖运行时**，所以能做得比较干净。
-其中 Table 6/7/9/10/11 五张表是逐格 0 差异——脚本内置了论文参考字典，任何一格对不上就以非零码退出，
-不是人工比对出来的「差不多」。
+These 10 rows cover 11 of the paper's 19 items (Table 10 and 11, Fig 2 and 3 each count twice). What
+they have in common is that they **depend only on source code and artifact labels, not on runtime**,
+which is why they could be done cleanly. Tables 6/7/9/10/11 are the five with a 0-cell difference —
+the script carries the paper's numbers as a built-in reference dictionary and exits non-zero on any
+mismatch, so this is not a human "close enough" comparison.
 
-## 2.2 有差距的（4 项：方向对，分母小）
+## 2.2 What Falls Short (4 items: right direction, smaller denominator)
 
-| 论文实验 | 论文 | 本文 | 差距性质 |
+| Paper experiment | Paper | This work | Nature of the gap |
 |---|---|---|---|
-| Table 8 · 内置死锁检测器 | 21 个 blocking 中检出 **2** | 已测 11 条、检出 **6**；但能同口径比较的 real-repo 只有 6 条、检出 **1** | **分母不可比**：6 条检出里 5 条来自最小复现体 |
-| Table 12 · `-race` 检出率 | 20 个 non-blocking 中检出 **10** | 已测 6 条，检出 **3** | 分母 6 vs 20；且 3 条新案没跑 `-race` |
-| Fig 4 · bug 生命周期 | 171 条，全 6 应用 | 63 条，3/6 应用 | 规模缩小，形状对得上 |
-| Table 3 · 动态创建点 | 并发 1000 → 201,460 线程（比值 201.46） | 1000 并发 → 1019 goroutine，÷201.46 = **5.06**（C 线程池 5 线程） | **比值列复现**；存活时间列口径不可对齐 |
+| Table 8 · built-in deadlock detector | detected **2** of 21 blocking | 11 tested, **6** detected; but only the 6 real-repo ones are comparable, **1** detected | **denominators not comparable**: 5 of the 6 detections come from minimal reproducers |
+| Table 12 · `-race` detection rate | detected **10** of 20 non-blocking | 9 tested, **5** detected; the comparable upstream subset is only 4, **1** detected | denominator 9 (4 comparable) vs 20; 5 of our 9 are minimal |
+| Fig 4 · bug lifetime | 171 bugs, all 6 applications | 63 bugs, 3 of 6 applications | reduced scale, same shape |
+| Table 3 · dynamic creation sites | 1,000 concurrent → 201,460 threads (ratio 201.46) | 1,000 concurrent → 1,019 goroutines; ÷201.46 = **5.06** (the C thread pool has 5 threads) | **ratio column reproduced**; the lifetime column cannot be aligned |
 
-**Table 8 为什么不能报 6/11。** 论文的 2/21 是「真实程序跑起来，Go 运行时自己抓到了死锁」。
-我们已测的 11 条里，5 条是 minimal——它们报死锁只证明复现体自己会锁死，不能证明 Go 抓到了真实 bug。
-能跟论文放在一起比的只有 real-repo 那一行：**1/6**。剩下 6 条 blocking 干脆没测检测器
-（11-21 新增的 4 条里，`VERDICT: DEADLOCK` 是驱动侧 3~5 秒外部超时判的，日志里没有
-`all goroutines are asleep`），所以既不进分子也不进分母。
+**Why we do not report 6/11 for Table 8.** The paper's 2/21 means "the real program was run and the Go
+runtime itself caught the deadlock". Five of our 11 tested cases are minimal — their deadlock only
+proves that the reproducer locks itself up, not that Go caught a real bug. The only line comparable to
+the paper is the real-repo one: **1/6**. The remaining 6 blocking cases were never run through the
+detector (for 4 of the 11-21 additions, `VERDICT: DEADLOCK` was decided by a 3–5 s external timeout on
+the driver side and the log never contains `all goroutines are asleep`), so they enter neither the
+numerator nor the denominator.
 
-**grpc 五条为什么全不报。** 死锁是成立的（SIGQUIT 栈可证），不报的原因已实测确认：
-`checkdead()` 要求全体 goroutine 睡死且 timers 为空、netpoll 无事件，而真实 server 永远有
-IO / select 协程活着。这是**检测器的设计边界**，不是我们没复现出来。
+**Why the five grpc cases are never detected.** The deadlocks are real (provable from SIGQUIT stacks);
+the reason for the silence has been confirmed experimentally: `checkdead()` requires every goroutine to
+be asleep, no timers pending and no netpoll events, whereas a real server always has IO / select
+goroutines alive. That is a **design boundary of the detector**, not a failure of our reproduction.
 
-## 2.3 与论文不一致的地方（3 处，如实记录）
+## 2.3 Where We Disagree with the Paper (3 items, recorded honestly)
 
-这三处不是我们做错了，是**按论文自己的数据复算时对不上**。写进报告比藏起来更安全，因为评委照着
-论文表格一算就能发现。
+None of these three is our mistake; they are cases where **the paper's own data does not recompute**.
+Putting them in the report is safer than hiding them, because a reviewer who recomputes the tables will
+find them anyway.
 
-**一、Table 7 的正文表述与其表格不自洽。** 论文正文称「其余组合均低于 1.16」，但按同一公式，
-Chan×Changes = **1.63**，高于它报的 1.42 与 1.52。只有把「样本数 > 10」同时作用到 fix 侧
-（Chan×Changes 的 fix 样本只有 9）时，排序才回到 1.52 / 1.42。论文没说明过滤作用在哪一维，
-我们把两种口径都给出。
+**One: the text of Table 7 contradicts the table itself.** The paper states that "all other combinations
+are below 1.16", but using the same formula Chan×Changes = **1.63**, above both 1.42 and 1.52 that it
+reports. The ordering only returns to 1.52 / 1.42 if the "sample size > 10" filter is also applied to
+the fix side (Chan×Changes has only 9 fix samples). The paper does not say which dimension the filter
+applies to, so we give both readings.
 
-**二、`chan × Channel` 的 2.7 无法用 Table 11 复算。** 我们得到 3.11（差 15%）。要凑出 2.7 需要
-`n(Channel) = 22` 或 `N ≈ 75`，推测论文 `P(B)` 数的是「补丁中出现 channel 的次数」而不是
-「用了 channel 的 bug 数」。这条不硬凑。
+**Two: the 2.7 for `chan × Channel` cannot be recomputed from Table 11.** We get 3.11 (15% higher).
+Reaching 2.7 would require `n(Channel) = 22` or `N ≈ 75`, which suggests the paper's `P(B)` counts
+"occurrences of channel in a patch" rather than "bugs that use a channel". We do not bend the numbers.
 
-**三、Table 4 的 `atomic` / `Once` 两列整体镜像。** 论文的 `atomic` 列与我们统计的 `sync.Once`
-在 6/6 仓库吻合（Docker 15↔14、K8s 48↔45、etcd 13↔11、CRDB 16↔13、gRPC 9↔9、BoltDB 1↔1），
-而它的 `Once` 列是我们的 5~10 倍。排版错位已排除（表头与数据列的 x 坐标逐一对齐），
-只能是原作者统计脚本的归类与常规理解不同。没有原作者脚本，我们标注为**不可比**，不猜规则。
+**Three: the `atomic` / `Once` columns of Table 4 are mirror images.** The paper's `atomic` column
+matches our `sync.Once` count in 6/6 repositories (Docker 15↔14, K8s 48↔45, etcd 13↔11, CRDB 16↔13,
+gRPC 9↔9, BoltDB 1↔1), while its `Once` column is 5–10× ours. Column misalignment has been ruled out
+(the x-coordinates of the header and of the data columns line up one by one), so the only remaining
+explanation is that the authors' counting script classifies differently. Without their script we label
+these columns **not comparable** and do not guess the rule.
 
-## 2.4 没做的（2 项）与只做了一半的（1 项）
+## 2.4 What We Did Not Do (2) and What Is Half-Done (1)
 
-（论文第 6 项「复现 bug」不在这张清单里，它是本文第一节的主题：24/41。）
+(The paper's item 6, "reproduce the bugs", is not on this list — it is the subject of Section 1: 24/41.)
 
-
-- **§7 自研匿名函数检测器** ❌：论文用一个自研检测器找「匿名函数相关」的并发 bug。这需要自己实现
-  一个静态分析器，工作量独立于复现，且论文对该工具的规则描述不足以照着实现，**本轮不在范围**。
-- **人工判读 3,211 条候选** ⬜：论文靠人读 commit 和补丁筛出 171 个真 bug。我们直接用 artifact 的
-  标注（有声明），不重做人工判读——重做会引入主观偏差，也不可复现。
-- **11 关键词过滤的漏斗** 🟡：只做到「数字接近」。全文口径重算 4,544 条候选，按补丁反推 3,105
-  （论文 3,211，差 3.3%）；但论文从 3,211 到 171 的人工筛除过程没有复现，漏斗中段是空的。
+- **§7, the custom anonymous-function detector** ❌: the paper uses a self-built detector to find
+  concurrency bugs related to anonymous functions. That means implementing a static analyzer whose
+  effort is independent of the reproduction, and the paper's description of the tool is not detailed
+  enough to reimplement, so it is **out of scope this round**.
+- **Manual triage of the 3,211 candidates** ⬜: the paper had humans read commits and patches to
+  arrive at 171 real bugs. We use the artifact labels directly (and say so) instead of re-doing the
+  triage, which would introduce subjective bias and would not be reproducible.
+- **The 11-keyword filtering funnel** 🟡: we only reached "the number is close". Recomputing with a
+  full-text criterion gives 4,544 candidates, and reconstructing from patch commits gives 3,105
+  (paper 3,211, a 3.3% gap); but the paper's human screening from 3,211 to 171 is not reproduced, so
+  the middle of the funnel is empty.
 
 ---
 
-# 三、复现形态：两栏，不能混
+# 3. Reproduction Form: Two Columns, Never Mixed
 
-这是本仓库最重要的一条口径。同样是「复现成功」，证据强度差很多：
+This is the most important convention in the repository. "Reproduced" is not one thing — the strength
+of the evidence differs a lot:
 
-| 形态 | 含义 | 条数 | 哪些 |
+| Form | Meaning | Count | Which |
 |---|---|---:|---|
-| **real-repo** | 上游函数本体原样执行，只写驱动 | **11** | `boltdb-392`、grpc 793/1293/1424/1459/1850、`etcd-4033`/`4474`/`6278`、`moby-8909`、`moby-256` |
-| **minimal** | 按补丁还原调用序列，标准库重写成几十行 | **8** | `etcd-4679`/`5509`/`6937`、`moby-27782`、`moby-28682`、`kubernetes-30872`、`kubernetes-36377`、`cockroachdb-17112` |
-| 未标注 | 早期案件，现有文档没写形态 | 5 | `boltdb-341`、`boltdb-7fb06fee`、`grpc-1667`、`grpc-1687`、`moby-17176` |
+| **real-repo** | The upstream function body runs unchanged; we only add a driver | **11** | `boltdb-392`, grpc 793/1293/1424/1459/1850, `etcd-4033`/`4474`/`6278`, `moby-8909`, `moby-256` |
+| **minimal** | The call sequence is reconstructed from the patch and rewritten on the standard library in a few dozen lines | **8** | `etcd-4679`/`5509`/`6937`, `moby-27782`, `moby-28682`, `kubernetes-30872`, `kubernetes-36377`, `cockroachdb-17112` |
+| unlabelled | Early cases; the existing documentation records no form | 5 | `boltdb-341`, `boltdb-7fb06fee`, `grpc-1667`, `grpc-1687`, `moby-17176` |
 
-**minimal 能证明什么。** 证明「这段调用序列会自锁 / 会读到脏状态」，以及「打上补丁后不再发生」。
-这对 Table 6/7 那类**机理分类**是足够的证据。
+**What minimal does prove.** That "this call sequence self-deadlocks / reads a dirty state", and that
+"applying the fix makes it stop". That is sufficient evidence for **mechanism classification** such as
+Tables 6/7.
 
-**minimal 不能证明什么。** 不能证明「上游程序真实运行时一定以同样方式失败」——真实环境里可能有
-别的 goroutine 恰好化解、可能先在别处崩、可能被上层超时掩盖。所以它不能替 Table 8 记检出。
+**What minimal does not prove.** That "the upstream program, when actually run, would fail the same
+way" — in a real environment another goroutine may dissolve the race, the program may crash elsewhere
+first, or an upper-layer timeout may mask it. That is why minimal cases never count towards Table 8's
+detections.
 
-**`moby-27782` 是个特例。** 我们试过把它做成 real-repo，但复现出的挂起落在 `fsnotify` 的
-`sync.Cond.Wait`，不在补丁改的那一行，跟修不修无关——**结论不成立**，所以退回 minimal，
-不计入 real-repo。依据与命令在 [code/cases/real-repo-notes.md](code/cases/real-repo-notes.md)。
+**`moby-27782` is a special case.** We tried to make it real-repo, but the hang we reproduced lands in
+`sync.Cond.Wait` inside `fsnotify`, not on the line the patch changes, and is unrelated to whether the
+fix is applied — **so that conclusion does not hold**, and we fell back to minimal without counting it
+as real-repo. Evidence and commands: [code/cases/real-repo-notes.md](code/cases/real-repo-notes.md).
 
 ---
 
-# 四、分类原则
+# 4. Classification Rules
 
-| | blocking（论文 §5） | non-blocking（论文 §6） |
+| | blocking (paper §5) | non-blocking (paper §6) |
 |---|---|---|
-| 表现 | 进程卡住、不推进 | 进程总能跑完 |
-| 典型信号 | `fatal error: all goroutines are asleep - deadlock!`、`go test` 超时 | 不加 `-race` 就静默；加了才有 `WARNING: DATA RACE`，或中途 panic |
-| 判据 | buggy 必须卡死、fixed 必须干净通过 | buggy 必须报竞争/崩溃、fixed 必须干净 |
-| 常见坑 | 超时不等于 bug——先排除环境导致的 Dial 卡死 | 单跑一次可能抽到「恰好没崩」，必须统计多次 |
+| Symptom | the process stalls and stops making progress | the process always finishes |
+| Typical signal | `fatal error: all goroutines are asleep - deadlock!`, `go test` timeout | silent without `-race`; with it, `WARNING: DATA RACE`, or a mid-run panic |
+| Criterion | the buggy side must hang, the fixed side must exit cleanly | the buggy side must report a race / crash, the fixed side must be clean |
+| Common trap | a timeout is not a bug — first rule out an environment-induced Dial hang | a single run may hit "happened not to crash"; multiple runs must be counted |
 
-按这个判据，仓库里 blocking 24 个 bug 点（22 个目录，其中 `etcd-6873-double-lock/`、
-`kubernetes-62464-20697/` 各含两条）、non-blocking 11 个目录。逐条的负责人与症状见
-[code/cases/README.md](code/cases/README.md)。
+By this criterion the repository holds 24 blocking bug points (22 directories; `etcd-6873-double-lock/`
+and `kubernetes-62464-20697/` contain two each) and 11 non-blocking directories. Per-bug owners and
+symptoms: [code/cases/README.md](code/cases/README.md).
 
 ---
 
-# 五、目录 / Layout
+# 5. Layout
 
 ```
 .
 ├── code/
-│   ├── analysis/        P0–P2 分析脚本（挖提交、AST 静态统计、与论文比对、可行性筛选）
-│   ├── harness/         复现驱动（p4_case.sh / p4_probe.sh / p4_deps.sh / 08_repro_boltdb.sh 等）
-│   ├── tools/           goast：Go AST 统计工具
-│   ├── extension/       扩展实验：并行度(GOMAXPROCS)对触发率/强度与 -race 检出的影响（980 次）
+│   ├── analysis/        P0–P2 analysis scripts (commit mining, AST static metrics, paper comparison, feasibility screening)
+│   ├── harness/         reproduction drivers (p4_case.sh / p4_probe.sh / p4_deps.sh / 08_repro_boltdb.sh, ...)
+│   ├── tools/           goast: Go AST statistics tool
+│   ├── extension/       extension experiment: effect of parallelism (GOMAXPROCS) on trigger rate/intensity and -race detection (980 runs)
 │   └── cases/
-│       ├── blocking/        22 个目录 / 24 条（论文 §5）
-│       ├── non-blocking/    11 个目录 / 11 条（论文 §6）
-│       └── real-repo-notes.md   real-repo 两条的虚拟机环境与三个工具链坑
-├── data/                跨 case 的数据：41 条目标、44 条可行性、bug 表、repo.lock.tsv、tables/
-├── docs/                流程与口径
-│   ├── PLACEMENT.md          放置规则
-│   ├── MIGRATION.md          搬迁对照
-│   ├── COMPLETION-STATUS.md  19 项实验逐项对照（本文件 §2 的来源）
-│   ├── REPRODUCTION-TABLE.md 41 → 24 的逐条明细与缺口清单
-│   ├── PRESENTATION-REQUIREMENTS.md  答辩要求拆解
-│   └── BATCH-11-18.md / BATCH-11-21.md  两批补充复现的记录
+│       ├── blocking/        22 directories / 24 bugs (paper §5)
+│       ├── non-blocking/    11 directories / 11 bugs (paper §6)
+│       └── real-repo-notes.md   VM environment for the two real-repo cases and three toolchain traps
+├── data/                cross-case data: 41 targets, 44 feasibility rows, bug tables, repo.lock.tsv, tables/
+├── docs/                process and definitions
+│   ├── PLACEMENT.md          placement rules
+│   ├── MIGRATION.md          old-path → new-path mapping
+│   ├── COMPLETION-STATUS.md  19 experiments item by item (source of §2 above)
+│   ├── REPRODUCTION-TABLE.md 41 → 24 detail and the gap list
+│   ├── PRESENTATION-REQUIREMENTS.md  presentation requirements broken down
+│   └── BATCH-11-18.md, BATCH-11-21.md, BATCH-11-25.md, BATCH-11-28.md  the supplementary batches
 ├── report/
-│   ├── appendix/        P0/P1/P2/P4/P6 六篇 + Table 3、Table 6–11、gRPC-C 对照
-│   └── figures/         Fig 2 / Fig 3 / Fig 4（SVG + 论文原图对照）
+│   ├── appendix/        six appendices P0/P1/P2/P4/P6 + Table 3, Tables 6–11, gRPC-C comparison
+│   └── figures/         Fig 2 / Fig 3 / Fig 4 (SVG + reference crops from the paper)
 └── results/
-    ├── data/            repro_summary.csv（33 条复现记录的机器可读总表）
-    ├── attempts-11-21/  三条 etcd 的负面结果（尝试过、没复现）
-    ├── logs/            （空占位）单条 bug 的日志随 case 走
-    └── shots/           （空占位）截图随 case 走
+    ├── data/            repro_summary.csv (machine-readable summary of the 33 reproduction records)
+    ├── attempts-11-21/  three etcd negative results (tried, not reproduced)
+    ├── logs/            (placeholder) per-bug logs travel with their case
+    └── shots/           (placeholder) screenshots travel with their case
 ```
 
-**一条 bug 一个自包含目录**是关键约定：说明、可运行代码、原始日志、截图都在
-`code/cases/<类>/<bug>/` 里，能单独复跑，也不会出现「代码在 A、证据在 B」的断链。
-代价是 `results/logs/` 与 `results/shots/` 不再集中存放，保留为占位。
+**One bug, one self-contained directory** is the key convention: description, runnable code, raw logs
+and screenshots all live under `code/cases/<class>/<bug>/`, so a case can be re-run on its own and
+there is no "code in A, evidence in B" broken link. The cost is that `results/logs/` and
+`results/shots/` are no longer used as central stores and remain as placeholders.
 
 ---
 
-## 5.1 环境部署步骤 / Setup
+## 5.5 Environment Setup
 
-> 以下命令按顺序执行，全部在仓库根目录下运行。Windows 请用 Git Bash 或 WSL，`make` 与 `.sh` 依赖 bash。
+> Run the commands in order from the repository root. On Windows use Git Bash or WSL; `make` and the
+> `.sh` scripts need bash.
 
-**Step 1 — 克隆仓库**
+**Step 1 — clone the repository**
 
 ```bash
 git clone https://github.com/FrankWu15/cs340-paper-replication.git
 cd cs340-paper-replication
 ```
 
-**Step 2 — 系统依赖**
+**Step 2 — system dependencies**
 
 ```bash
 sudo apt-get install -y build-essential git python3 python3-pip   # Debian/Ubuntu
-python3 -m pip install openpyxl                                   # 分析脚本唯一第三方依赖
+python3 -m pip install openpyxl                                   # the only third-party dependency of the analysis scripts
 ```
 
-**Step 3 — Go 工具链（两套，缺一不可）**
+**Step 3 — Go toolchains (two are required, both)**
 
-| 用途 | 版本 | 安装方式 |
+| Purpose | Version | How to install |
 |---|---|---|
-| 分析脚本、goast、minimal 复现体（纯标准库） | 任意 ≥ 1.18（推荐 1.20+） | 官方安装包，落到 PATH，记为 `GO_MODERN` |
-| grpc-go（2018 前后） | 1.10.8 | 解压到 `/usr/local/go1.10.8`，记为 `GO_LEGACY` |
-| boltdb（李振炜那套） | 1.6.4 | 解压到 `/usr/local/go1.6.4` |
-| moby 1.3 / k8s 1.6 真实源码 | 1.5.4 / 1.7.6 | 解压到 `/usr/local/go1.5.4`、`/usr/local/go1.7.6`；编译需 `CC=gcc-nopie` 包装 |
+| Analysis scripts, goast, minimal reproducers (standard library only) | any ≥ 1.18 (1.20+ recommended) | official tarball on `PATH`, referred to as `GO_MODERN` |
+| grpc-go (around 2018) | 1.10.8 | unpack to `/usr/local/go1.10.8`, referred to as `GO_LEGACY` |
+| boltdb (the Li Zhenwei set) | 1.6.4 | unpack to `/usr/local/go1.6.4` |
+| moby 1.3 / k8s 1.6 real source | 1.5.4 / 1.7.6 | unpack to `/usr/local/go1.5.4`, `/usr/local/go1.7.6`; building needs a `CC=gcc-nopie` wrapper |
 
-老版本 Go 一律从 `https://go.dev/dl/` 的历史版本页取，不要用 apt 的 `golang`（版本太新，2018 年的代码编不过）。
+Always take old Go versions from the archive page at `https://go.dev/dl/`; do not use apt's `golang`,
+which is too new to build 2018-era code.
 
-**Step 4 — 写本机路径（不改也能跑，建议改）**
+**Step 4 — set local paths (optional but recommended)**
 
 ```bash
-cp code/harness/local.env code/harness/local.env.bak   # 先备份模板
-# 在 code/harness/local.env 里按注释填：REPO_ROOT / GO_MODERN / GO_LEGACY / BIN_DIR / OUT_DIR
-# 个人路径请另存为 *.local.env，该文件已被 .gitignore 屏蔽，不会误提交
+cp code/harness/local.env code/harness/local.env.bak   # back up the template first
+# fill in REPO_ROOT / GO_MODERN / GO_LEGACY / BIN_DIR / OUT_DIR in code/harness/local.env as the comments say
+# keep personal paths in *.local.env, which .gitignore excludes, so they cannot be committed by accident
 ```
 
-**Step 5 — 拉 6 个上游仓并钉到论文 commit（约 430MB，首次 10–30 分钟）**
+**Step 5 — clone the six upstream repositories and pin them to the paper's commits (≈430 MB, 10–30 min the first time)**
 
 ```bash
 bash code/harness/00_setup_repos.sh
 bash code/harness/00_pin_exact.sh
 ```
 
-或走根 Makefile（等价）：`make setup`
+Or through the root Makefile (equivalent): `make setup`
 
-**Step 6 — 校验部署是否成功（这一步不过，后面所有数字都不可信）**
+**Step 6 — verify the deployment (if this fails, none of the later numbers are trustworthy)**
 
 ```bash
-python3 code/analysis/check_pins.py     # 期望：6/6 仓库 commit 数与其论文 Table 1 一致
-make test                               # check-pins + artifact 解析
+python3 code/analysis/check_pins.py     # expected: all 6 repositories match the commit counts in the paper's Table 1
+make test                               # check-pins + artifact parsing
 ```
 
-**Step 7 — 生成 bug 表并跑第一条 case 验证环境**
+**Step 7 — build the bug tables and run the first case to validate the environment**
 
 ```bash
-python3 code/analysis/00_parse_artifact.py       # -> data/bug_table_*.csv、data/bugs_master.csv
+python3 code/analysis/00_parse_artifact.py       # -> data/bug_table_*.csv, data/bugs_master.csv
 cd code/cases/blocking/boltdb-392 && bash scripts/run_experiments.sh
-# 期望：buggy 侧出现 "fatal error: all goroutines are asleep - deadlock!"，10 轮约 100 秒
+# expected: the buggy side prints "fatal error: all goroutines are asleep - deadlock!", 10 rounds take about 100 s
 ```
 
-**Step 8 — 之后按需跑**
+**Step 8 — then run what you need**
 
 ```bash
-make cases                              # 列出 33 个 case
-make case CASE=blocking/grpc-793        # 跑单条
-make goast && make static && make compare   # P2 静态统计与 Table 2/4 对照
+make cases                              # list the 33 cases
+make case CASE=blocking/grpc-793        # run one case
+make goast && make static && make compare   # P2 static metrics and the Table 2 / Table 4 comparison
 ```
 
-> 旧布局遗留的 `repro/` 路径已在 `run.sh` 与根 `Makefile` 中修掉（`check_pins.py` 的锁文件
-> 指向 `data/repo.lock.tsv`、`07_audit_bug_table.py` 的默认值改为仓库根）。若某脚本仍报
-> 找不到文件，说明该脚本未被 `run.sh` 调用，直接用 `make doctor` 打印各脚本 `--help` 核对。
+> ✅ **The stale paths left over from the layout unification were fixed in commit `318947c`**; a fresh
+> clone needs no patching. `code/harness/run.sh` no longer sources `repro/scripts/_paths.sh` and no
+> longer calls `repro/scripts/*.py`; every path is anchored at the repository root and can be
+> overridden by environment variables or `*.local.env`. `check_pins.py` reads `data/repo.lock.tsv`
+> (falling back to the root-level lock file only if it is missing), and the default directories of
+> `07_audit_bug_table.py` became `data/` and `results/out/`. The root `Makefile` is an equivalent
+> entry point; `make help` lists every target.
+>
+> If you hold a clone older than 2026-12-02, run `git pull` first. `make goast` failing with
+> `cannot find main module` has the same cause (a missing `code/tools/goast/go.mod`) and is fixed by
+> pulling.
 
 ---
 
-## 5.2 上游来源、初始 commit 与许可证 / Provenance & License
+## 5.6 Provenance & License
 
-**论文与 artifact**
+**Paper and artifact**
 
-| 项 | 内容 |
+| Item | Content |
 |---|---|
-| 论文 | Understanding Real-World Concurrency Bugs in Go（Tu, Liu, Song, Zhang；ASPLOS'19） |
-| 论文 PDF | https://songlh.github.io/paper/go-study.pdf |
-| 官方 artifact | https://github.com/system-pclub/go-concurrency-bugs |
-| 论文 artifact 数据表 | `bug table.xlsx`（由 `00_parse_artifact.py` 解析为 `data/bug_table_*.csv`） |
+| Paper | Understanding Real-World Concurrency Bugs in Go (Tu, Liu, Song, Zhang; ASPLOS'19) |
+| Paper PDF | https://songlh.github.io/paper/go-study.pdf |
+| Official artifact | https://github.com/system-pclub/go-concurrency-bugs |
+| Artifact data table | `bug table.xlsx` (parsed by `00_parse_artifact.py` into `data/bug_table_*.csv`) |
 
-**6 个被测上游仓库及其锁定 commit**（与 `data/repo.lock.tsv` 逐字一致，这是「初始代码提交版本」的权威来源）
+**The six upstream repositories under test and their pinned commits** (identical to
+`data/repo.lock.tsv`, which is the authoritative record of the starting code version)
 
-| app | 上游仓库 | 锁定 commit | 日期 | commit 总数（与论文 Table 1 对照） | clone 方式 |
+| app | Upstream repository | Pinned commit | Date | Commits (vs. the paper's Table 1) | Clone mode |
 |---|---|---|---|---|---|
 | boltdb | https://github.com/boltdb/bolt.git | `fd01fc79c553a8e99d512a07e8e0c63d4a3ccfc5` | 2018-03-02 | 816 / 816 ✅ | full |
 | etcd | https://github.com/etcd-io/etcd.git | `346589edd1dcb04016594774cef0c0273eeaeb60` | 2018-05-21 | 14101 / 14101 ✅ | full |
@@ -333,128 +365,137 @@ make goast && make static && make compare   # P2 静态统计与 Table 2/4 对�
 | cockroachdb | https://github.com/cockroachdb/cockroach.git | `cc4511e1be866da968b94432d7537cf2bba5af3b` | 2018-05-22 | 29485 / 29485 ✅ | treeless |
 | kubernetes | https://github.com/kubernetes/kubernetes.git | `1f0d9505790c4793d5fbb64bfa20241ff739fc6b` | 2018-05-22 | 65684 / 65684 ✅ | treeless |
 
-**许可证**
+**Licenses**
 
-| 范围 | 许可证 |
+| Scope | License |
 |---|---|
-| 本组新增内容（驱动脚本、`code/analysis`、`code/tools/goast`、实验数据、图表、文档） | MIT，见根目录 `LICENSE` |
+| Our additions (drivers, `code/analysis`, `code/tools/goast`, experiment data, figures, documentation) | MIT, see the root `LICENSE` |
 | boltdb/bolt | MIT |
-| etcd-io/etcd、grpc/grpc-go、moby/moby、kubernetes/kubernetes | Apache-2.0 |
-| cockroachdb/cockroach | CockroachDB Community License（含 BSL 条款），非 OSI 标准开源 |
-| 论文原文与官方 artifact | 版权归原作者，本仓库不分发，仅链接引用 |
+| etcd-io/etcd, grpc/grpc-go, moby/moby, kubernetes/kubernetes | Apache-2.0 |
+| cockroachdb/cockroach | CockroachDB Community License (includes BSL terms), not an OSI-standard open-source license |
+| The paper and the official artifact | Copyright the original authors; not redistributed here, only linked |
 
-**上游源码不分发**：6 个仓库由 `00_setup_repos.sh` 在本机克隆，已被 `.gitignore` 排除（`6app/`、`repos/`、`upstream-repos/`、`src/`），任何人复跑需自行遵守上述各仓库许可证。
-
----
-
-## 5.3 相对上游的改动清单 / Modified files vs upstream
-
-**约定**：`real-repo` = 上游函数本体原样执行，只新增驱动，不改被测源码；`minimal` = 按补丁还原调用序列，标准库重写成几十行，**不引入上游源码**；`未标注` = 早期案件，现有文档未记形态。
-
-### A. `code/cases/` —— 33 个 case 目录
-
-| case 目录 | 与上游的关系 | 形态 |
-|---|---|---|
-| `blocking/boltdb-392` | 上游 bolt 源码 + 新建驱动与实验脚本；本体未改 | real-repo |
-| `blocking/boltdb-begin-lock-leak` | 集合外（boltdb commit `defdb743c`），独立复现体 | 待确认 |
-| `blocking/cockroachdb-1cc69980` | 集合外，按补丁还原调用序列 | 待确认 |
-| `blocking/etcd-4033` | 上游 etcd 源码 + 新建驱动 | real-repo |
-| `blocking/etcd-4474` | 上游 etcd 源码 + 新建驱动 | real-repo |
-| `blocking/etcd-4679` | 按补丁还原调用序列，标准库重写 | minimal |
-| `blocking/etcd-5509` | 按补丁还原调用序列，标准库重写 | minimal |
-| `blocking/etcd-6278` | 上游 etcd 源码 + 新建驱动 | real-repo |
-| `blocking/etcd-6873-double-lock` | 集合外（etcd #6873 + double-lock，共 2 条）；真实源码 | real-repo |
-| `blocking/etcd-6937` | 按补丁还原调用序列，标准库重写 | minimal |
-| `blocking/grpc-793` | 上游 grpc-go 源码 + 官方测试驱动 | real-repo |
-| `blocking/grpc-1293` | 同上 | real-repo |
-| `blocking/grpc-1424` | 同上（另有许汝轩的独立证据） | real-repo |
-| `blocking/grpc-1459` | 同上，探针注入 | real-repo |
-| `blocking/grpc-1850` | 同上，概率型（8/50） | real-repo |
-| `blocking/kubernetes-30872` | 按补丁还原调用序列 | minimal |
-| `blocking/kubernetes-62464-20697` | 集合外（#62464 + #20697，共 2 条），最小复现 | minimal |
-| `blocking/moby-0d9e543` | 集合外，docker 源码片段 | 待确认 |
-| `blocking/moby-17176` | 早期案件 | 未标注 |
-| `blocking/moby-256` | 上游 moby 1.3 源码 + 老 Go 1.5.4 工具链 | real-repo |
-| `blocking/moby-27782` | 试过 real-repo 失败后退回最小复现（挂起点与补丁无关） | minimal |
-| `blocking/moby-8909` | 上游 moby 源码 + 老 Go 工具链 | real-repo |
-| `non-blocking/boltdb-341` | 早期案件；补丁自带测试无效，改用独立探针 | 未标注 |
-| `non-blocking/boltdb-7fb06fee` | 早期案件 | 未标注 |
-| `non-blocking/cockroachdb-17112` | 按补丁还原调用序列 | minimal |
-| `non-blocking/etcd-4997` | 集合外；`-race` 实测，含 `real-source-evidence/` | 待确认 |
-| `non-blocking/grpc-1546` | 集合外，WriteStatus 竞争 | 待确认 |
-| `non-blocking/grpc-1667` | 早期案件 | 未标注 |
-| `non-blocking/grpc-1687` | 早期案件（首跑曾因测试包目录填错记为 `NOTRUN`） | 未标注 |
-| `non-blocking/kubernetes-36377` | 按补丁还原调用序列 | minimal |
-| `non-blocking/kubernetes-9926` | 集合外；`-race` 实测 | 待确认 |
-| `non-blocking/moby-28682` | 按补丁还原调用序列 | minimal |
-| `non-blocking/moby-2d21996` | 待确认（疑为集合外 Moby #16309） | 待确认 |
-
-辅助文件（非 case）：`code/cases/README.md`（逐条负责人与症状）、`code/cases/real-repo-notes.md`（real-repo 的虚拟机环境与三个工具链坑）、`code/cases/non-blocking/{make_figures.py, run_race.sh, xu-2684-nonblocking-overview.md}`。
-
-### B. `code/` 其余新增内容（全部为本组原创）
-
-| 路径 | 内容 |
-|---|---|
-| `code/analysis/00_env_report.py` … `09_fig23.py` | P0–P6 分析流水线：artifact 解析、关键词挖掘、静态原语统计、与论文 Table/Figure 逐格对照、生命周期 CDF、可行性筛选、bug 表审计、原语演化、Fig 2/3 复现 |
-| `code/analysis/{check_pins.py, extract_fig23.py, _paths.sh, local.env, README.md}` | commit 对齐校验、PDF 矢量曲线反解、路径与环境变量、脚本说明 |
-| `code/analysis/grpc-c-creation`、`grpc-c-primitives`、`table3-dynamic` | 论文 §3.1/§3.2 的 C 侧对照（线程创建点、`gpr_mu_*` 746 次、Table 3 的 5.06 比值） |
-| `code/tools/goast` | 自研 Go AST 统计器（5 类同步原语、goroutine 创建点） |
-| `code/harness/p4_case.sh`、`p4_probe.sh`、`p4_deps.sh`、`p4_grpc_logs.sh` | A 档官方测试驱动 / B 档探针驱动 / 依赖拉取 / grpc 批量日志 |
-| `code/harness/00_setup_repos.sh`、`00_pin_exact.sh` | 6 仓克隆与 commit 钉死 |
-| `code/harness/08_repro_boltdb.sh`、`xu_boltdb_setup.sh`、`xu_boltdb_run.sh` | boltdb 两条的专用复现（Go 1.6.4） |
-| `code/harness/{Makefile, run.sh, local.env, _paths.sh, README.md}` | 上层封装与环境模板（`run.sh` 已按新布局重写） |
-| `code/p5_run_one.sh` | P5 检测器评测的单条入口 |
-| `code/extension/` | 扩展实验：GOMAXPROCS 扫描对触发率 / 强度与 `-race` 检出率的影响（5 个 bug、980 次运行） |
-
-### C. 数据与文档（本组原创）
-
-| 路径 | 内容 |
-|---|---|
-| `data/repo.lock.tsv` | 6 仓锁定 commit（上表来源） |
-| `data/artifact_manifest.csv` | 官方 artifact 文件清单与来源记录 |
-| `data/bug_table_blocking.csv`、`data/bug_table_non_blocking.csv`、`data/bug_table_application.csv`、`data/bugs_master.csv` | 由官方 artifact 解析出的 bug 表（41 条目标 / 44 个补丁 commit） |
-| `data/repro_targets.csv`、`data/etcd_targets.csv`、`data/docker_targets.csv`、`data/feasibility_44.csv` | 41 条复现目标、各应用细表、44 条可行性筛选结果 |
-| `data/tables/*.csv` | Table 6/7/9/10/11 重算结果（脚本内置论文数字自检） |
-| `data/evolution_primitive_usage.csv`、`data/fig2_paper_raw.csv`、`data/fig3_paper_raw.csv`、`data/fig23_compare.csv` | Fig 2/3 的原语演化实测、论文原图反解、逐点对照 |
-| `data/bug_lifetime.csv`、`data/lifecycle_cdf.csv` | Fig 4 的 bug 生命周期与 CDF |
-| `data/grpc_c_creation_sites.csv`、`data/table3_dynamic.csv` | gRPC-C 线程创建点、Table 3 的动态 goroutine 实测 |
-| `results/data/repro_summary.csv` | 33 条复现记录的机器可读总表 |
-| `results/attempts-11-21/` | 3 条 etcd 的负面结果（试过未复现，不计入分子） |
-| `report/appendix/*.md`、`report/figures/*.svg` | 六篇附录（P0/P1/P2/P4/P6、Table 3、Table 6–11、gRPC-C 对照）与图 |
-| `docs/{PLACEMENT,MIGRATION,COMPLETION-STATUS,REPRODUCTION-TABLE,PRESENTATION-REQUIREMENTS,BATCH-11-18,BATCH-11-21}.md` | 放置规则、搬迁对照、19 项实验逐项对照、41→24 逐条明细、答辩拆解、两批补充记录 |
-
-### D. 被 `.gitignore` 排除、不随仓库分发的部分（不算改动）
-
-`6app/`、`repos/`、`upstream-repos/`、`src/`（上游源码，约 427MB）、`code/harness/_work/`（构建快照，约 14MB）、`*.pdf`（论文 PDF，版权原因）、`*.exe/*.test/*.so` 等编译产物、`*.local.env`（本机路径）。
+**No upstream source is redistributed**: the six repositories are cloned on the local machine by
+`00_setup_repos.sh` and are excluded by `.gitignore` (`6app/`, `repos/`, `upstream-repos/`, `src/`).
+Anyone re-running the experiments must comply with the licenses listed above.
 
 ---
 
-# 六、怎么跑
+## 5.7 Modified Files vs Upstream
 
-环境分两套，取决于被测代码的年代：
+**Definitions**: `real-repo` = the upstream function body runs unchanged, we only add a driver and do
+not touch the code under test; `minimal` = the call sequence is reconstructed from the patch and
+rewritten on the standard library in a few dozen lines, **no upstream source involved**; `unlabelled` =
+early cases whose form the existing documentation does not record.
 
-| 被测对象 | 工具链 | 模式 |
+### A. `code/cases/` — 33 case directories
+
+| Case directory | Relation to upstream | Form |
 |---|---|---|
-| grpc-go（2018 前后） | Go 1.10.8，`GOROOT=/usr/local/go1.10.8` | `GO111MODULE=off`，GOPATH |
-| boltdb（2015 前后，许汝轩那套） | Go 1.6.4 | GOPATH |
-| moby 1.3 / k8s 1.6 真实源码 | Go 1.5.4 / 1.7.6，需 `CC=gcc-nopie` 包装 | GOPATH（`vendor/src` 布局） |
-| 其余 minimal 复现体 | Go 1.8~1.26 均可（纯标准库） | module |
+| `blocking/boltdb-392` | upstream bolt source + new driver and experiment scripts; the body is unchanged | real-repo |
+| `blocking/boltdb-begin-lock-leak` | outside the set (boltdb commit `defdb743c`), standalone reproducer | unconfirmed |
+| `blocking/cockroachdb-1cc69980` | outside the set, call sequence reconstructed from the patch | unconfirmed |
+| `blocking/etcd-4033` | upstream etcd source + new driver | real-repo |
+| `blocking/etcd-4474` | upstream etcd source + new driver | real-repo |
+| `blocking/etcd-4679` | call sequence reconstructed from the patch, rewritten on the standard library | minimal |
+| `blocking/etcd-5509` | call sequence reconstructed from the patch, rewritten on the standard library | minimal |
+| `blocking/etcd-6278` | upstream etcd source + new driver | real-repo |
+| `blocking/etcd-6873-double-lock` | outside the set (etcd #6873 + double-lock, 2 bugs); real source | real-repo |
+| `blocking/etcd-6937` | call sequence reconstructed from the patch, rewritten on the standard library | minimal |
+| `blocking/grpc-793` | upstream grpc-go source + official test driver | real-repo |
+| `blocking/grpc-1293` | same as above | real-repo |
+| `blocking/grpc-1424` | same as above (Xu Ruxuan's independent evidence also lives here) | real-repo |
+| `blocking/grpc-1459` | same as above, probe injection | real-repo |
+| `blocking/grpc-1850` | same as above, probabilistic (8/50) | real-repo |
+| `blocking/kubernetes-30872` | call sequence reconstructed from the patch | minimal |
+| `blocking/kubernetes-62464-20697` | outside the set (#62464 + #20697, 2 bugs), minimal reproducer | minimal |
+| `blocking/moby-0d9e543` | outside the set, docker source fragment | unconfirmed |
+| `blocking/moby-17176` | early case | unlabelled |
+| `blocking/moby-256` | upstream moby 1.3 source + old Go 1.5.4 toolchain | real-repo |
+| `blocking/moby-27782` | real-repo was attempted and failed; fell back to a minimal reproducer (the hang site is unrelated to the patch) | minimal |
+| `blocking/moby-8909` | upstream moby source + old Go toolchain | real-repo |
+| `non-blocking/boltdb-341` | early case; the patch's own test is ineffective, replaced by independent probes | unlabelled |
+| `non-blocking/boltdb-7fb06fee` | early case | unlabelled |
+| `non-blocking/cockroachdb-17112` | call sequence reconstructed from the patch | minimal |
+| `non-blocking/etcd-4997` | outside the set; measured with `-race`, includes `real-source-evidence/` | unconfirmed |
+| `non-blocking/grpc-1546` | outside the set, WriteStatus race | unconfirmed |
+| `non-blocking/grpc-1667` | early case | unlabelled |
+| `non-blocking/grpc-1687` | early case (the first run was recorded as `NOTRUN` because the test package directory was wrong) | unlabelled |
+| `non-blocking/kubernetes-36377` | call sequence reconstructed from the patch | minimal |
+| `non-blocking/kubernetes-9926` | outside the set; measured with `-race` | unconfirmed |
+| `non-blocking/moby-28682` | call sequence reconstructed from the patch | minimal |
+| `non-blocking/moby-2d21996` | to be confirmed (probably out-of-set Moby #16309) | unconfirmed |
+
+Auxiliary files (not cases): `code/cases/README.md` (owner and symptom of each bug),
+`code/cases/real-repo-notes.md` (VM environment for the real-repo cases and three toolchain traps),
+`code/cases/non-blocking/{make_figures.py, run_race.sh, xu-2684-nonblocking-overview.md}`.
+
+### B. Everything else new under `code/` (all written by us)
+
+| Path | Content |
+|---|---|
+| `code/analysis/00_env_report.py` … `09_fig23.py` | P0–P6 analysis pipeline: artifact parsing, keyword mining, static primitive counting, cell-by-cell comparison with the paper's tables and figures, lifetime CDF, feasibility screening, bug-table audit, primitive evolution, Fig 2/3 reconstruction |
+| `code/analysis/{check_pins.py, extract_fig23.py, _paths.sh, local.env, README.md}` | commit-alignment check, vector-curve extraction from the paper PDF, paths and environment variables, script notes |
+| `code/analysis/grpc-c-creation`, `grpc-c-primitives`, `table3-dynamic` | the C-side comparison for paper §3.1/§3.2 (thread creation sites, `gpr_mu_*` 746 calls, the 5.06 ratio of Table 3) |
+| `code/tools/goast` | our Go AST counter (5 primitive classes, goroutine creation sites) |
+| `code/harness/p4_case.sh`, `p4_probe.sh`, `p4_deps.sh`, `p4_grpc_logs.sh` | official-test driver (A), probe driver (B), dependency fetch, bulk grpc logs |
+| `code/harness/00_setup_repos.sh`, `00_pin_exact.sh` | clone the 6 repositories and pin the commits |
+| `code/harness/08_repro_boltdb.sh`, `xu_boltdb_setup.sh`, `xu_boltdb_run.sh` | dedicated reproductions for the two boltdb cases (Go 1.6.4) |
+| `code/harness/{Makefile, run.sh, local.env, _paths.sh, README.md}` | wrapper layer and environment template |
+| `code/p5_run_one.sh` | single-case entry point for the P5 detector evaluation |
+| `code/extension/` | extension experiment: effect of a GOMAXPROCS sweep on trigger rate / intensity and on `-race` detection rate (5 bugs, 980 runs) |
+
+### C. Data and documentation (written by us)
+
+| Path | Content |
+|---|---|
+| `data/repo.lock.tsv` | pinned commits of the 6 repositories (source of the table above) |
+| `data/artifact_manifest.csv` | file manifest and provenance of the official artifact |
+| `data/bug_table_blocking.csv`, `data/bug_table_non_blocking.csv`, `data/bug_table_application.csv`, `data/bugs_master.csv` | bug tables parsed from the official artifact (41 targets / 44 patch commits) |
+| `data/repro_targets.csv`, `data/etcd_targets.csv`, `data/docker_targets.csv`, `data/feasibility_44.csv` | the 41 reproduction targets, per-application detail, the 44-row feasibility screening |
+| `data/tables/*.csv` | recomputed Tables 6/7/9/10/11 (the script self-checks against the paper's numbers) |
+| `data/evolution_primitive_usage.csv`, `data/fig2_paper_raw.csv`, `data/fig3_paper_raw.csv`, `data/fig23_compare.csv` | measured primitive evolution for Fig 2/3, values extracted from the paper's figures, point-by-point comparison |
+| `data/bug_lifetime.csv`, `data/lifecycle_cdf.csv` | bug lifetime and CDF for Fig 4 |
+| `data/grpc_c_creation_sites.csv`, `data/table3_dynamic.csv` | gRPC-C thread creation sites, measured dynamic goroutine counts for Table 3 |
+| `results/data/repro_summary.csv` | machine-readable summary of the 33 reproduction records |
+| `results/attempts-11-21/` | three etcd negative results (tried, not reproduced, not counted in the numerator) |
+| `report/appendix/*.md`, `report/figures/*.svg` | six appendices (P0/P1/P2/P4/P6, Table 3, Tables 6–11, gRPC-C comparison) and the figures |
+| `docs/{PLACEMENT,MIGRATION,COMPLETION-STATUS,REPRODUCTION-TABLE,PRESENTATION-REQUIREMENTS,BATCH-11-18,BATCH-11-21}.md` | placement rules, migration map, the 19 experiments item by item, the 41→24 detail, the presentation breakdown, the supplementary batches |
+
+### D. Excluded by `.gitignore`, not distributed with the repository (not counted as changes)
+
+`6app/`, `repos/`, `upstream-repos/`, `src/` (upstream source, ≈427 MB), `code/harness/_work/` (build
+snapshots, ≈14 MB), `*.pdf` (the paper PDF, for copyright reasons), build products such as
+`*.exe/*.test/*.so`, and `*.local.env` (machine-specific paths).
+
+---
+
+# 6. How to Run
+
+The environment depends on the age of the code under test:
+
+| Target | Toolchain | Mode |
+|---|---|---|
+| grpc-go (around 2018) | Go 1.10.8, `GOROOT=/usr/local/go1.10.8` | `GO111MODULE=off`, GOPATH |
+| boltdb (around 2015, the Xu Ruxuan set) | Go 1.6.4 | GOPATH |
+| moby 1.3 / k8s 1.6 real source | Go 1.5.4 / 1.7.6, needs a `CC=gcc-nopie` wrapper | GOPATH (`vendor/src` layout) |
+| all other minimal reproducers | any Go 1.8–1.26 (standard library only) | module |
 
 ```bash
-# grpc 官方测试类（793 / 1293 / 1424 / 1687）
+# grpc official tests (793 / 1293 / 1424 / 1687)
 cd code/cases/blocking/grpc-793 && bash run.sh
 
-# 探针类（1459 / 1667 / 1850）
+# probe-based cases (1459 / 1667 / 1850)
 cd code/cases/blocking/grpc-1459 && bash run.sh 3 30
-cd code/cases/blocking/grpc-1850 && bash run_loop.sh 50   # 这条按概率触发，3 次看不出来
+cd code/cases/blocking/grpc-1850 && bash run_loop.sh 50   # probabilistic; three runs will not show it
 
-# 吴德诚的工程
+# Wu Decheng's projects
 cd code/cases/blocking/boltdb-392 && bash scripts/run_experiments.sh
 
-# boltdb 两条（李振炜那套）
+# the two boltdb cases (Li Zhenwei's set)
 bash code/harness/08_repro_boltdb.sh
 
-# 11-21 补充的 7 条：每个目录自带 run.sh，目录名自动推断
+# the 7 cases added on 11-21: each directory has its own run.sh and infers the case name
 cd code/cases/blocking/moby-8909        && RUNS=3 bash run.sh
 cd code/cases/blocking/moby-256         && RUNS=3 bash run.sh
 cd code/cases/blocking/moby-27782       && RUNS=3 bash run.sh
@@ -463,60 +504,63 @@ cd code/cases/non-blocking/moby-28682   && RUNS=3 bash run.sh
 cd code/cases/non-blocking/kubernetes-36377 && RUNS=3 bash run.sh
 cd code/cases/non-blocking/cockroachdb-17112 && RUNS=3 bash run.sh
 
-# real-repo 两条要连虚拟机（上游源码 + 老版本 Go）
+# the two real-repo cases need the VM (upstream source + old Go)
 bash code/cases/blocking/moby-8909/run_real.sh
 bash code/cases/blocking/moby-256/run_real.sh
 ```
 
-这 7 条的判定写在首行：`VERDICT: DEADLOCK`（卡住超过阈值，退出码 2）、`VERDICT: BUG`
-（逻辑断言失败，退出码 3）、`VERDICT: OK`（退出码 0）。判定结果同时写进各案自己的
-`results/verdict.txt`，`buggy 有失败 + fixed 0 失败` 才算 `REPRODUCED`。
+Those 7 cases print their verdict on the first line: `VERDICT: DEADLOCK` (stalled beyond the
+threshold, exit code 2), `VERDICT: BUG` (a logic assertion failed, exit code 3), `VERDICT: OK` (exit
+code 0). The verdict is also written to each case's `results/verdict.txt`, and a case counts as
+`REPRODUCED` only when the buggy side fails and the fixed side has 0 failures.
 
-`run.sh` 的仓库路径用 `P4_REPO` 覆盖，默认 `$HOME/gopath/src/google.golang.org/grpc`。
-判定口径（`PASS`/`FAIL`/`TIMEOUT`/`NOTRUN`/`ERROR`/`DEADLINE`）以 `code/harness/README.md` 为准。
+`run.sh` takes the repository path from `P4_REPO`, defaulting to
+`$HOME/gopath/src/google.golang.org/grpc`. The verdict vocabulary
+(`PASS`/`FAIL`/`TIMEOUT`/`NOTRUN`/`ERROR`/`DEADLINE`) is defined in `code/harness/README.md`.
 
 ---
 
-# 七、预期输出 / Expected output
+# 7. Expected Output
 
-跑完一个 case，应该能对上下面这些东西。产物形态按执行范式分四类，都是仓库里已有的真实格式。
+After running a case you should be able to match what is below. Artifacts come in four shapes, all of
+which are real formats already present in the repository.
 
-## 7.1 判定六态
+## 7.1 The Six Verdicts
 
-| 值 | 含义 | 谁产出 |
+| Value | Meaning | Produced by |
 |---|---|---|
-| `PASS` | 测试 / 程序正常完成 | `p4_case.sh`、`run.sh` |
-| `FAIL` | 测试断言失败或 panic | 同上 |
-| `TIMEOUT` | 超出单次超时，进程被 kill | 同上 |
-| `NOTRUN` | `-run` 正则没匹配到任何测试却输出 `ok`，**不能算通过** | `p4_case.sh` |
-| `ERROR` | 编译失败、仓库缺失等环境错误 | 同上 |
-| `DEADLINE` | RPC 卡到测试自身 deadline（需 `P4_DEADLINE_HIT=1` 才计入） | `p4_case.sh` |
+| `PASS` | the test / program completed normally | `p4_case.sh`, `run.sh` |
+| `FAIL` | a test assertion failed, or the program panicked | same |
+| `TIMEOUT` | the per-run timeout expired and the process was killed | same |
+| `NOTRUN` | the `-run` regex matched no test yet the tool printed `ok`; **must not count as a pass** | `p4_case.sh` |
+| `ERROR` | build failure, missing repository, other environment errors | same |
+| `DEADLINE` | the RPC hit the test's own deadline (only counted when `P4_DEADLINE_HIT=1`) | `p4_case.sh` |
 
-## 7.2 四种产物形态
+## 7.2 Four Shapes of Artifacts
 
-| 形态 | 文件 | 出现的 case |
+| Shape | File | Cases |
 |---|---|---|
-| 逐次判定汇总 | `logs/summary.txt` | grpc 全部（793 / 1293 / 1424 / 1459 / 1546 / 1667 / 1687 / 1850） |
-| 单行结论 | `results/verdict.txt`，如 `buggy=HANG fixed=PASS` | 11-21 补充的 minimal 双二进制 case |
-| 逐轮机械可读 | `results/summary.csv`，含 `exit_code`、`wall_clock_ms`、`deadlocked` | boltdb-392、etcd-6873、k8s-62464、cockroachdb-1cc69980 |
-| 机器可读总表 | `results/data/repro_summary.csv`（33 行，跨全部 case） | 全仓库 |
+| Per-run verdict summary | `logs/summary.txt` | all grpc cases (793 / 1293 / 1424 / 1459 / 1546 / 1667 / 1687 / 1850) |
+| Single-line conclusion | `results/verdict.txt`, e.g. `buggy=HANG fixed=PASS` | the minimal dual-binary cases added on 11-21 |
+| Machine-readable per-round table | `results/summary.csv`, with `exit_code`, `wall_clock_ms`, `deadlocked` | boltdb-392, etcd-6873, k8s-62464, cockroachdb-1cc69980 |
+| Machine-readable global table | `results/data/repro_summary.csv` (33 rows, all cases) | the whole repository |
 
-## 7.3 真实样例
+## 7.3 Real Samples
 
-Go 原生检测器类，`code/cases/blocking/boltdb-392/results/raw/buggy-01.log` 末尾：
+Go's native detector, end of `code/cases/blocking/boltdb-392/results/raw/buggy-01.log`:
 
 ```
 fatal error: all goroutines are asleep - deadlock!
 ```
 
-同一 case 的 `results/summary.csv`：
+The same case's `results/summary.csv`:
 
 ```
 mode,run,exit_code,wall_clock_ms,deadlock_reported,timed_out,last_trace_ms,result_line,log_file
 buggy,01,2,422,1,0,14.492,"NA",results/raw/buggy-01.log
 ```
 
-`-race` 类，`code/cases/non-blocking/etcd-4997/results/real-source-evidence/sample_race_report.log`：
+A `-race` case, `code/cases/non-blocking/etcd-4997/results/real-source-evidence/sample_race_report.log`:
 
 ```
 WARNING: DATA RACE
@@ -524,81 +568,97 @@ Write at 0x00c0000c6048 by goroutine 8:
   main.(*consistentIndex).setConsistentIndex()
 ```
 
-命中时退出码是 **66**，不是 0 —— 这是区分「跑了但没命中」和「干净通过」的关键。
+On a hit the exit code is **66**, not 0 — that is how "ran but did not hit" is told apart from "passed
+cleanly".
 
-## 7.4 什么算「这一条复现成功」
+## 7.4 What Counts as "This Bug Is Reproduced"
 
-- **blocking**（论文 §5）：buggy 侧必须卡住（`TIMEOUT` 或 Go 原生 deadlock、exit 2），fixed 侧干净退出；
-- **non-blocking**（论文 §6）：buggy 侧必须报竞争或崩溃（`WARNING: DATA RACE` / exit 66、SIGSEGV、panic），fixed 侧干净；
-- `NOTRUN` 不算通过，超时也不等于 bug —— 先用 fixed 侧和一次空跑排除环境导致的 Dial 卡死；
-- 概率型 bug 跑 3 次看不出来是正常的（`grpc#1850` 是 8/50），要看多次统计，不能只报单次；
-- 每条 case 的期望结论对照 [results/data/repro_summary.csv](results/data/repro_summary.csv) 的 buggy / fixed 两列；细节在 `code/cases/<类>/<bug>/README.md`。
+- **blocking** (paper §5): the buggy side must hang (`TIMEOUT`, Go's native deadlock, or exit 2) and
+  the fixed side must exit cleanly;
+- **non-blocking** (paper §6): the buggy side must report a race or crash (`WARNING: DATA RACE` /
+  exit 66, SIGSEGV, panic) and the fixed side must be clean;
+- `NOTRUN` is not a pass, and a timeout is not a bug — first rule out an environment-induced Dial hang
+  using the fixed side and a blank run;
+- for probabilistic bugs, three runs missing the bug is normal (`grpc#1850` triggers 8 times in 50);
+  count over many runs instead of reporting a single one;
+- the expected verdict of every case is in the `buggy` / `fixed` columns of
+  [results/data/repro_summary.csv](results/data/repro_summary.csv); details are in
+  `code/cases/<class>/<bug>/README.md`.
 
 ---
 
-# 八、运行耗时 / Runtime
+# 8. Runtime
 
-口径先说清楚：下表墙钟是**按脚本参数推算的上限**（轮次 × 单次超时 × 两侧），不是实测中位数；
-**不含**首次拉 6 个上游仓、装 Go 1.5.4 / 1.6.4 / 1.7.6 / 1.10.8 老工具链、老项目首次编译的时间。
-唯一有完整实测记录的是 `boltdb-392`：40 次试验共约 **75 秒**
-（`code/cases/blocking/boltdb-392/report/report.md` 第 67 行，每条墙钟在 `results/summary.csv`）。
+The accounting first: the wall-clock figures below are **upper bounds derived from the script
+parameters** (rounds × per-run timeout × 2 sides), not measured medians. They **exclude** the first
+clone of the six upstream repositories, the installation of the old Go 1.5.4 / 1.6.4 / 1.7.6 / 1.10.8
+toolchains, and the first build of the old projects. The only case with a complete measurement is
+`boltdb-392`: 40 trials in about **75 s** (line 67 of `code/cases/blocking/boltdb-392/report/report.md`;
+per-trial wall clock in `results/summary.csv`).
 
-| 执行范式 | 代表 case | 脚本参数 | 单条墙钟上限 |
+| Driver family | Representative case | Script parameters | Wall-clock bound per case |
 |---|---|---|---|
-| 上游官方测试 | grpc-793 / 1459 / 1667 | 3 次 × 30s × 2 侧 | ≈ 3 分钟 |
-| 同上 | grpc-1293 / 1424 / 1687 | 3 次 × 60s × 2 侧 | ≈ 6 分钟 |
-| 同上 | grpc-1546 | 3 次 × 120s × 2 侧 | ≈ 12 分钟 |
-| 同上（概率型） | grpc-1850 | 50 次 × 40s × 2 侧 | 上限 ≈ 67 分钟，命中即返回，通常 3~5 分钟 |
-| Go 原生检测器 | boltdb-392 | 10 轮 × 5s × 2 模式 | ≈ 100 秒（实测 75 秒） |
-| 同上 | kubernetes-62464-20697（2 条 bug） | 20 轮 × 5s × 2 模式 | ≈ 7 分钟 |
-| 同上 | etcd-6873-double-lock（2 条 bug） | 20 轮 × 8s × 2 模式 | ≈ 11 分钟 |
-| 同上 | cockroachdb-1cc69980 | 20 轮 × 2 侧，无外层 timeout | 秒级，主要时间在 `go build` |
-| minimal 双二进制 | 11-21 补充的 7 条 | 3 轮 × 2 侧，watchdog 2~10s | ≈ 1~2 分钟 |
-| real-repo（连虚拟机 + 老 Go） | moby-8909 / moby-256 | 单次编译 + 运行 | 首编 10~20 分钟，之后秒级 |
-| `-race` 概率统计 | etcd-4997 / kubernetes-9926 | 20 轮 × 5000 iter，双 Go 工具链 | 实测约 12 秒完成全部 120 次运行 |
+| Upstream official tests | grpc-793 / 1459 / 1667 | 3 runs × 30 s × 2 sides | ≈ 3 min |
+| same | grpc-1293 / 1424 / 1687 | 3 runs × 60 s × 2 sides | ≈ 6 min |
+| same | grpc-1546 | 3 runs × 120 s × 2 sides | ≈ 12 min |
+| same (probabilistic) | grpc-1850 | 50 runs × 40 s × 2 sides | bound ≈ 67 min; returns on a hit, usually 3–5 min |
+| Go native detector | boltdb-392 | 10 rounds × 5 s × 2 modes | ≈ 100 s (75 s measured) |
+| same | kubernetes-62464-20697 (2 bugs) | 20 rounds × 5 s × 2 modes | ≈ 7 min |
+| same | etcd-6873-double-lock (2 bugs) | 20 rounds × 8 s × 2 modes | ≈ 11 min |
+| same | cockroachdb-1cc69980 | 20 rounds × 2 sides, no outer timeout | seconds; most time is `go build` |
+| minimal dual binary | the 7 cases added on 11-21 | 3 rounds × 2 sides, watchdog 2–10 s | ≈ 1–2 min |
+| real-repo (VM + old Go) | moby-8909 / moby-256 | one build + one run | first build 10–20 min, then seconds |
+| `-race` counting | etcd-4997 / kubernetes-9926 | 20 rounds × 5000 iter, two Go toolchains | all 120 runs finish in about 12 s measured |
 
-**从零跑完整个仓库**：33 个 case，含 clone、装多套 Go、老项目首编，累加约**半天到一天**；
-只重跑已编译好的核心 case，约 **2~3 小时**。
+**Running the whole repository from scratch**: 33 cases including cloning, installing several Go
+toolchains and the first build of the old projects add up to roughly **half a day to a day**; re-running
+only the already-built core cases takes about **2–3 hours**.
 
-想快速验证而不等满轮，这些脚本支持压参数：
+To validate quickly without waiting for full rounds, the scripts accept compressed parameters:
 
 ```bash
-REPEAT=3 TIMEOUT_SEC=2s bash scripts/run_experiments.sh   # boltdb-392 / etcd-6873 / k8s-62464 这一族
-RUNS=1 bash run.sh                                        # minimal 双二进制这一族
-N=3 ITERS=100 bash scripts/run_experiments.sh             # etcd-4997 / k8s-9926 这一族
-bash run.sh 1 10                                          # grpc 类：1 轮 × 10s
+REPEAT=3 TIMEOUT_SEC=2s bash scripts/run_experiments.sh   # the boltdb-392 / etcd-6873 / k8s-62464 family
+RUNS=1 bash run.sh                                        # the minimal dual-binary family
+N=3 ITERS=100 bash scripts/run_experiments.sh             # the etcd-4997 / k8s-9926 family
+bash run.sh 1 10                                          # grpc cases: 1 round × 10 s
 ```
 
-自己掐表用 `/usr/bin/time -p bash run.sh`，别用 shell 内置 `time` 的默认输出（不好对比）。
+Time yourself with `/usr/bin/time -p bash run.sh`, not with the shell builtin `time`, whose default
+output is hard to compare.
 
 ---
 
-# 九、已知限制
+# 9. Known Limitations
 
-- **41 条里还剩 17 条**：etcd 7、docker 3、grpc 3、kubernetes 2、cockroachdb 1、boltdb 1。
-  其中 3 条（etcd#3593 / #8183 / #3060）是**试过没复现**，负面结果留在
-  `results/attempts-11-21/`，按口径不计入分子。
-- **Table 8 的 real-repo 分母只有 6**，Table 12 只有 6；两张表都不能拿 minimal 的结果去凑。
-- **Table 3 存活时间列口径不可对齐**，只报了比值列（5.06 vs 5）。
-- **Fig 2/3 里 CockroachDB 形状不符**（MAE 3.3 pp、r≈0），与 Table 4 里它 Total −18% 是同一件事，
-  已如实标注，没有为了好看去调参。
-- **两条 bug 有两人各自的证据**：`boltdb#341`、`grpc#1424`，两套日志并存、互为交叉验证。
-- **部分 case 是机制级最小复现**，不是把 Docker / Kubernetes / etcd 整个跑起来；各 README 都写了
-  缩比范围，不夸大。
-- **阶段性总述未入库**：早期按学号分目录的几份 README 已并入各 case README 与本文件，
-  不再单列，避免同一份数据出现两处口径。
+- **17 of the 41 remain**: etcd 7, docker 3, grpc 3, kubernetes 2, cockroachdb 1, boltdb 1. Three of
+  them (etcd#3593 / #8183 / #3060) were **tried and not reproduced**; the negative results are kept in
+  `results/attempts-11-21/` and are not counted in the numerator.
+- **Table 8's real-repo denominator is only 6** (Table 12's upstream subset only 4); neither table may
+  be padded with minimal results — `-race` has 9 tested and 5 detected overall, but 5 of the 9 are
+  minimal, so cross-study comparison uses the upstream row only.
+- **The lifetime column of Table 3 cannot be aligned**, so only the ratio column is reported
+  (5.06 vs 5).
+- **CockroachDB's shape does not match in Fig 2/3** (MAE 3.3 pp, r ≈ 0), which is the same thing as
+  its −18% Total in Table 4. It is labelled as such; no tuning was done to make it look better.
+- **Two bugs have independent evidence from two members**: `boltdb#341` and `grpc#1424`; both sets of
+  logs are kept and cross-check each other.
+- **Some cases are mechanism-level minimal reproductions**, not the whole Docker / Kubernetes / etcd
+  running; each README states the reduced scope, with no exaggeration.
+- **The per-stage summaries are not in the repository**: the early per-student READMEs have been merged
+  into the case READMEs and this file, so that a single number never has two definitions.
 
-## 协作约定 / Commit convention
+## Commit Convention
 
-课程按周检查每个人的实质性提交，**commit message 必须带学号 + 姓名**，否则该周的贡献无法认定。
+The course checks every member's substantive commits weekly, and **a commit message must carry the
+student ID and full name**, otherwise that week's contribution cannot be attributed.
 
-One-time setup per clone (use the email bound to your own GitHub account, so the commit links
-to your profile):
+One-time setup per clone (use the email bound to your own GitHub account, so the commit links to your
+profile):
 
 ```bash
-git config user.name  "<你的姓名拼音>"
-git config user.email "<你 GitHub 账号绑定的邮箱>"
+git config user.name  "<your name in pinyin>"
+git config user.email "<the email bound to your GitHub account>"
 ```
 
-Branching: work on `main` is fine for this size of project. Rebase before pushing if the
-remote has moved; do not force-push a commit that someone else has built on.
+Branching: working on `main` is fine at this size of project. Rebase before pushing if the remote has
+moved; do not force-push a commit that someone else has built on.
