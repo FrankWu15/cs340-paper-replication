@@ -39,6 +39,10 @@ PKGRELNS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 BUGID_RE = re.compile(r"^[A-Za-z][\w.-]*#\d+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
+# the upstream blocking / non-blocking worksheets misspell one application name;
+# BugID "kbernetes#49404" must be read as "kubernetes#49404" everywhere downstream
+BUGID_TYPOS = {"kbernetes": "kubernetes"}
+
 APP_ALIAS = {
     "docker": "docker", "moby": "docker",
     "kubernetes": "kubernetes",
@@ -225,6 +229,10 @@ def main() -> int:
             c = (r.get("BugID") or "").strip()
             if c.lower() == "none":
                 c = ""
+            for bad, good in BUGID_TYPOS.items():
+                if c.startswith(bad + "#"):
+                    c = good + c[len(bad):]
+                    r["BugID"] = c
             # pitfall 2: the BugID was put into the commit-hash column (these two bugs have no fix commit)
             if BUGID_RE.match(b) and not BUGID_RE.match(c):
                 b, c = "", b

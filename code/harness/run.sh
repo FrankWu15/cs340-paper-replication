@@ -149,6 +149,10 @@ case "${1:-help}" in
   parse)
     # NB: the script's default --outdir is code/data (a leftover from before the unified layout), so point it at the repo-root data/ explicitly
     "$PY" "$ANALYSIS/00_parse_artifact.py" --artifact "$ARTIFACT" --outdir "$DATA_DIR" || exit 1
+    # the committed bugs_master.csv also carries n_patch_commits / is_first_patch, which the audit adds back;
+    # running it here keeps `parse` (and `test`) from leaving a one-column diff in the working tree
+    "$PY" "$ANALYSIS/07_audit_bug_table.py" \
+      --data-dir "$DATA_DIR" --report "$OUT_DIR/bug_table_audit.md" --write || exit 1
     echo "[ok] bug_table_*.csv and bugs_master.csv under $DATA_DIR"
     ;;
 
@@ -218,6 +222,8 @@ case "${1:-help}" in
   test)
     "$PY" "$ANALYSIS/check_pins.py" || exit 1
     "$PY" "$ANALYSIS/00_parse_artifact.py" --artifact "$ARTIFACT" --outdir "$DATA_DIR" || exit 1
+    "$PY" "$ANALYSIS/07_audit_bug_table.py" \
+      --data-dir "$DATA_DIR" --report "$OUT_DIR/bug_table_audit.md" --write || exit 1
     echo "[ok] smoke test passed"
     ;;
 

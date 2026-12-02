@@ -108,7 +108,7 @@ Moby#19519,Moby#19519,docker,non-blocking,0,27b060492c483d61b76f18a529c94a71fdfc
 Moby#22969,Moby#22969,docker,non-blocking,,ab533f06510a14a023c056604f9520741073acd3,1,non-blocking-bugs/docker/ab533f06510a14a023c056604f9520741073acd3.txt,2,shared_memory,,,1,1
 Moby#23317,Moby#23317,docker,non-blocking,,b32478488ce6d373e44bb8a6c9cb986c773ad48e,1,non-blocking-bugs/docker/b32478488ce6d373e44bb8a6c9cb986c773ad48e.txt,2,shared_memory,,,1,1
 kubernetes#29743,kubernetes#29743,kubernetes,non-blocking,0,842f15c3c62a510f3b1718bf1f086b8951533999,1,non-blocking-bugs/kubernetes/842f15c3c62a510f3b1718bf1f086b8951533999.txt,12,message_passing,,,1,1
-kbernetes#49404,kbernetes#49404,kubernetes,non-blocking,1,345f875c51c0acd909f206b855d158b8e3adbbb3,1,non-blocking-bugs/kubernetes/345f875c51c0acd909f206b855d158b8e3adbbb3.txt,5,shared_memory,,,1,1
+kubernetes#49404,kubernetes#49404,kubernetes,non-blocking,1,345f875c51c0acd909f206b855d158b8e3adbbb3,1,non-blocking-bugs/kubernetes/345f875c51c0acd909f206b855d158b8e3adbbb3.txt,5,shared_memory,,,1,1
 kubernetes#796,kubernetes#796,kubernetes,non-blocking,0,2e02967acae23126402560a246bafc16d364a52d,1,non-blocking-bugs/kubernetes/2e02967acae23126402560a246bafc16d364a52d.txt,1,shared_memory,,,1,1
 kubernetes#9926,kubernetes#9926,kubernetes,non-blocking,0,de1f246e891fd6794185373f3d3722f80e1048d5,1,non-blocking-bugs/kubernetes/de1f246e891fd6794185373f3d3722f80e1048d5.txt,5,shared_memory,,,1,1
 kubernetes#587,kubernetes#587,kubernetes,non-blocking,0,1f78b0fc6fe497dc2bcee755cc28369756ac41d0,1,non-blocking-bugs/kubernetes/1f78b0fc6fe497dc2bcee755cc28369756ac41d0.txt,6,shared_memory,,,1,1

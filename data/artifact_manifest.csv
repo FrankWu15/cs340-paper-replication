@@ -156,7 +156,7 @@ kubernetes#38857,kubernetes,non-blocking,0,0bbb49d2d52675dec586e17763f959634736a
 kubernetes#587,kubernetes,non-blocking,0,1f78b0fc6fe497dc2bcee755cc28369756ac41d0,Fix reslice and data races in kubelet fake_docker_client,1,28,16,6,1,non-blocking-bugs/kubernetes/1f78b0fc6fe497dc2bcee755cc28369756ac41d0.txt
 kubernetes#796,kubernetes,non-blocking,0,2e02967acae23126402560a246bafc16d364a52d,Avoid data race in Proxier.OnUpdate,1,1,1,1,1,non-blocking-bugs/kubernetes/2e02967acae23126402560a246bafc16d364a52d.txt
 kubernetes#6924,kubernetes,non-blocking,,2fd87597a43629ba6aa5d2406dc1737f83e5f6b1,Fix data race in kubelet_test.go,1,1,1,1,1,non-blocking-bugs/kubernetes/2fd87597a43629ba6aa5d2406dc1737f83e5f6b1.txt
-kbernetes#49404,kubernetes,non-blocking,1,345f875c51c0acd909f206b855d158b8e3adbbb3,fix race in proxy unit test,1,4,3,5,1,non-blocking-bugs/kubernetes/345f875c51c0acd909f206b855d158b8e3adbbb3.txt
+kubernetes#49404,kubernetes,non-blocking,1,345f875c51c0acd909f206b855d158b8e3adbbb3,fix race in proxy unit test,1,4,3,5,1,non-blocking-bugs/kubernetes/345f875c51c0acd909f206b855d158b8e3adbbb3.txt
 kubernetes#26407,kubernetes,non-blocking,1,3c345abafd024853d8ff0fb332db6076cfc610c5,Fix DATA RACE in unit tests: reconciler_test.go,2,16,4,5,1,non-blocking-bugs/kubernetes/3c345abafd024853d8ff0fb332db6076cfc610c5.txt
 kubernetes#309,kubernetes,non-blocking,0,62055090b491e971bf24b69ef54a83ca0f93b8fd,fix data races in controller,2,39,11,16,1,non-blocking-bugs/kubernetes/62055090b491e971bf24b69ef54a83ca0f93b8fd.txt
 kubernetes#36377,kubernetes,non-blocking,1,647b826d697abdc50aa4808fa21604c9f6fe80a4,Fix a data race condition in federation namespace controller,2,12,2,6,1,non-blocking-bugs/kubernetes/647b826d697abdc50aa4808fa21604c9f6fe80a4.txt
