@@ -147,7 +147,9 @@ case "${1:-help}" in
       echo "[x] 未找到 go：请把 go 放进 PATH，或在 code/harness/local.env 里设置 GO_MODERN" >&2
       exit 1
     fi
-    ( cd "$CODE" && "$GO_MODERN" build -o "$GOAST" ./tools/goast ) && echo "[ok] $GOAST"
+    # goast 是独立小模块（code/tools/goast/go.mod），必须在它自己的目录里 build，
+    # 在 code/ 下 build 会报 "cannot find main module"（旧版正是这么挂的）
+    ( cd "$CODE/tools/goast" && "$GO_MODERN" build -o "$GOAST" . ) && echo "[ok] $GOAST"
     ;;
 
   mine)
