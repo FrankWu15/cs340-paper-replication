@@ -115,3 +115,7 @@ docx_src/
 ### Local hand-off bundle from the 2026-11-25 VM rerun (raw copy of all 668 logs).
 ### The tracked evidence is code/cases/non-blocking/<case>/logs/vm-1125/.
 /add/
+
+### 运行产物（run.sh / Makefile 默认写这里，可重建）
+results/out/
+bin/
