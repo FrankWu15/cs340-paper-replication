@@ -1,113 +1,110 @@
-# Figure 2 / Figure 3：并发原语使用比例随时间的变化
+# Figure 2 / Figure 3: Concurrency Primitive Shares over Time
 
-论文 §3.2 的最后一句结论是：
+The last sentence of the paper's §3.2 concludes:
 
 > Figures 2 and 3 present the shared-memory and message-passing primitive usages
 > in the six applications from Feb 2015 to May 2018. Overall, the usages tend to
 > be stable over time, which also implies that our study results will be valuable
 > for future Go programmers.
 
-这句话有两个可验证的部分：**水平**（各应用落在什么比例）与**趋势**（是否稳定）。
-Table 4 只给了某个快照的比例，时间轴这一维只能自己测。
+That sentence has two verifiable parts: **level** (what share each application sits at) and **trend** (whether it is
+stable). Table 4 gives only a snapshot's shares; the time axis has to be measured ourselves.
 
-## 1. 方法
+## 1. Method
 
-| 项 | 做法 |
+| Item | Approach |
 |---|---|
-| 采样点 | 2015-02-01 … 2018-05-01，每季度一个，共 14 个——正好是论文横轴的 14 个刻度 |
-| 取哪个提交 | 该日期之前（含当日）最后一次提交：`git rev-list -1 --before=<date> HEAD` |
-| 怎么数 | 同一个 `tools/goast`，与 Table 2/4 完全相同的排除规则（去 `vendor/`、`third_party/`、`*_test.go`） |
-| 共享内存 | `lock_calls + atomic + Once + WaitGroup + Cond` |
-| 消息传递 | `chan` 收发 + `sync.Pool`（Misc） |
-| 比例 | 该类 / 全部原语，与 Table 4 的列定义一致 |
+| Sampling points | 2015-02-01 … 2018-05-01, one per quarter, 14 in total — exactly the paper's 14 axis ticks |
+| Which commit | the last commit before (and including) that date: `git rev-list -1 --before=<date> HEAD` |
+| How to count | the same `tools/goast`, with exactly the Table 2/4 exclusion rules (drop `vendor/`, `third_party/`, `*_test.go`) |
+| Shared memory | `lock_calls + atomic + Once + WaitGroup + Cond` |
+| Message passing | `chan` send/recv + `sync.Pool` (Misc) |
+| Share | that class / all primitives, consistent with Table 4's column definitions |
 
-两处必须处理的坑：
+Two traps that must be handled:
 
-**① 2015–2016 的 `Godeps/_workspace` 是 vendor 的前身。** 早期 etcd 把依赖放在
-`Godeps/_workspace/src`，k8s 也一样；goast 默认只跳过 `vendor/`，会把上游依赖的
-mutex 算进被测项目。第一次跑出来的 etcd 2016-02 有 781 个文件、比例 69.5%，
-排除 Godeps 后是 292 个文件、63.1%——差 6 个百分点，趋势也因此变干净。
+**① `Godeps/_workspace` in 2015–2016 is the forerunner of vendor.** Early etcd kept its dependencies in
+`Godeps/_workspace/src`, and so did k8s; goast by default only skips `vendor/`, so it counted upstream dependencies'
+mutexes into the project under test. The first run gave etcd 2016-02 with 781 files and a 69.5% share; excluding
+Godeps gives 292 files and 63.1% — six percentage points apart, and the trend became cleaner because of it.
 
-**② cockroachdb 2018-05 的树里有 Windows 建不出的文件名**
-（`pkg/cmd/prereqs/testdata/src/example.com/specialchars/a[]*?~ $%#.go`）。
-`git checkout` 直接报 `invalid path`。兜底办法是 `--catfile` 模式：不检出，
-用 `ls-tree` + `cat-file --batch` 只把非测试、非 vendor 的 `.go` 取到临时目录。
-这个模式还有一个好处：拉不下来的 blob 会被显式跳过，不会静默少数文件。
+**② cockroachdb 2018-05 contains a filename Windows cannot create**
+(`pkg/cmd/prereqs/testdata/src/example.com/specialchars/a[]*?~ $%#.go`).
+`git checkout` fails outright with `invalid path`. The fallback is `--catfile` mode: no checkout; use `ls-tree` +
+`cat-file --batch` to fetch only non-test, non-vendor `.go` files into a temp directory. That mode has another benefit:
+blobs that cannot be fetched are skipped explicitly rather than a few files being silently missing.
 
-> crdb 最后一点（2018-05）缺 127/1154 个 blob，partial clone 的 promisor 从
-> gitee 取不回来，脚本按"缺一个就整点跳过"处理，所以 crdb 只有 13 个点。
+> crdb's last point (2018-05) is missing 127/1154 blobs, because the partial clone's promisor cannot fetch them from
+> gitee; the script treats it as "skip the whole point if one is missing", so crdb has only 13 points.
 
-## 2. 结果
+## 2. Results
 
 ![fig2](figures/fig2_shared_memory.svg)
 
 ![fig3](figures/fig3_message_passing.svg)
 
-实线是本文实测，浅色虚线是从论文 PDF 里反解出来的原图（`extract_fig23.py`，
-标定残差 0.00 px，精度约 ±0.02）。纵轴 Fig 2 用 0–1 与论文一致；Fig 3 数据都在
-0.2–0.45，改用 0–0.6 才看得出来，横轴刻度不变。
+The solid lines are our measurements; the pale dashed lines are the original curves recovered from the paper PDF
+(`extract_fig23.py`, calibration residual 0.00 px, accuracy about ±0.02). Fig 2's y-axis is 0–1 as in the paper; Fig 3's
+data all sit in 0.2–0.45, so it uses 0–0.6 to be legible, with the x-axis ticks unchanged.
 
-| 应用 | n | 共享内存均值 | 区间 | 首末漂移 | 论文均值 | 逐点平均偏差 |
+| Application | n | Shared-memory mean | Range | Drift first→last | Paper mean | Mean per-point deviation |
 |---|---:|---:|---|---:|---:|---:|
 | Docker | 14 | 71.3% | 68.6–75.6% | −3.4 pp | 71.4% | **0.5 pp** |
 | Kubernetes | 14 | 75.1% | 70.3–79.5% | +4.7 pp | 76.4% | **1.4 pp** |
 | etcd | 14 | 62.2% | 59.3–72.2% | **−12.9 pp** | 60.7% | **1.5 pp** |
 | CockroachDB | 13 | 74.8% | 71.1–78.5% | −5.7 pp | 76.0% | 3.3 pp |
 | gRPC-Go | 14 | 75.7% | 72.0–81.0% | +1.3 pp | 75.2% | **1.5 pp** |
-| BoltDB | 14 | 73.6% | 72.3–77.1% | −4.8 pp | 论文曲线被覆盖 | — |
+| BoltDB | 14 | 73.6% | 72.3–77.1% | −4.8 pp | paper curve occluded | — |
 
-消息传递那一侧是同一批数字的补集（Fig 3），逐点偏差 0.7–3.2 pp。
+The message-passing side is the complement of the same numbers (Fig 3), with per-point deviations of 0.7–3.2 pp.
 
-## 3. 与论文的三处对话
+## 3. Three Points of Dialogue with the Paper
 
-**① 水平对得上，这一层是成立的。** 五个能反解的应用，逐点平均偏差 0.5–3.3 个百分点，
-相关系数 0.79–0.98（CockroachDB 除外，见③）。这个量级意味着：论文 Fig 2/3 的
-纵轴读数可以直接用我们 Table 4 的实测值去对，两边是同一个量。
+**① The levels agree; this layer holds.** For the five applications that can be recovered, the mean per-point
+deviation is 0.5–3.3 percentage points and the correlation coefficient 0.79–0.98 (except CockroachDB, see ③). That
+magnitude means the paper's Fig 2/3 y-axis readings can be compared directly against our Table 4 measurements — both
+sides are the same quantity.
 
-**② "stable over time" 只对四个应用成立。** 按首末漂移排：
+**② "stable over time" holds for only four applications.** Ranked by first-to-last drift:
 
-| 应用 | 漂移 | 走势 |
+| Application | Drift | Trajectory |
 |---|---:|---|
-| etcd | **−12.9 pp** | 72.2%（15-02）→ 59.3%（18-05），2016-05 有过一次 3 个点的回升，其余基本单调 |
-| CockroachDB | −5.7 pp | 76.8 → 71.1，2016 年有一年高位（78.5） |
-| BoltDB | −4.8 pp | 77.1 → 72.3，集中在 2015 年那一段，之后一条直线 |
-| Docker | −3.4 pp | 75.6 → 72.2，缓慢下行 |
-| Kubernetes | +4.7 pp | 74.5 → 79.3，2016-11 之后明显抬升 |
-| gRPC-Go | +1.3 pp | 74.6 → 75.9，真正的"稳定" |
+| etcd | **−12.9 pp** | 72.2% (15-02) → 59.3% (18-05); a three-point rebound in 2016-05, otherwise essentially monotonic |
+| CockroachDB | −5.7 pp | 76.8 → 71.1, with a year at high level (78.5) in 2016 |
+| BoltDB | −4.8 pp | 77.1 → 72.3, concentrated in 2015, then a straight line |
+| Docker | −3.4 pp | 75.6 → 72.2, slowly declining |
+| Kubernetes | +4.7 pp | 74.5 → 79.3, clearly rising after 2016-11 |
+| gRPC-Go | +1.3 pp | 74.6 → 75.9, genuinely "stable" |
 
-etcd 的 12.9 个百分点不是噪声：它和 etcd 三年里 raft 相关代码大量改用 channel 同步
-是同一件事（消息传递占比从 27.8% 升到 40.7%）。论文那句 "tend to be stable"
-对 etcd 这种量级的漂移来说偏乐观；至少该写成"除 etcd 外基本稳定"。
+etcd's 12.9 percentage points are not noise: they are the same phenomenon as etcd's raft-related code switching
+heavily to channel synchronisation over three years (message passing rising from 27.8% to 40.7%). The paper's "tend
+to be stable" is optimistic for a drift of etcd's magnitude; at the least it should read "stable except for etcd".
 
-**③ CockroachDB 是唯一形状不符的应用。** 逐点平均偏差 3.3 pp、相关系数 0.02，
-是我们的六条曲线里唯一跟论文走势对不上的。这与 P2 阶段发现的
-"CockroachDB 原语总量 −18.2%、Mutex 少 200、chan 少 211" 是同一件事：
-CRDB 大量使用 `syncutil.Mutex` 这类包装类型，机械口径数不准。
-它同时也是 Fig 2 里唯一缺一个采样点的应用，两个问题叠在一起，只能标注不吻合。
+**③ CockroachDB is the only application whose shape does not match.** Mean per-point deviation 3.3 pp, correlation
+0.02 — the only one of our six curves that disagrees with the paper's trend. This is the same phenomenon as the P2
+finding "CockroachDB primitive total −18.2%, Mutex 200 low, chan 211 low": CRDB uses many wrapper types such as
+`syncutil.Mutex`, which the mechanical definition counts inaccurately. It is also the only application missing a
+sampling point in Fig 2; the two problems compound, so it can only be marked as mismatching.
 
-## 4. 局限
+## 4. Limitations
 
-1. **BoltDB 的论文曲线反解不出来**：它的绿线在 PDF 里只留下 x 158→214 的一段
-   （其余区间与别的线重合被覆盖），pymupdf 只返回可见段。这一段的值是 0.727，
-   与我们 0.723–0.771 的四分位区间重合。
-2. **Docker 与 etcd 在图例里都是纯黑**，只能靠末点数值区分（0.718 vs 0.578，
-   与 Table 4 的 72.3% / 57.0% 对得上），颜色本身不提供信息。
-3. **反解精度 ±0.02**：图只有 121 px 宽，1 px ≈ 0.014 的比例，所以 2 pp 以内的
-   差异不该当结论。
-4. **crdb 少一点**：原因见 §1 的②，不是漏测，是 blob 拿不到。
+1. **BoltDB's paper curve cannot be recovered**: its green line survives in the PDF only from x 158→214 (the rest overlaps other lines and is occluded), and pymupdf returns only the visible segment. That segment's value is 0.727, which overlaps our interquartile range of 0.723–0.771.
+2. **Docker and etcd are both pure black in the legend**, distinguishable only by the final value (0.718 vs 0.578, matching Table 4's 72.3% / 57.0%); the colour itself carries no information.
+3. **Recovery accuracy ±0.02**: the figure is only 121 px wide and 1 px ≈ 0.014 of the scale, so differences within 2 pp should not be treated as conclusions.
+4. **crdb is one point short**: the reason is §1's ② — not a missed measurement but blobs that cannot be fetched.
 
-## 5. 复现
+## 5. Reproduction
 
 ```bash
-# 6 个仓库（3 个本地完整、3 个 gitee 镜像的 blobless 克隆）
+# 6 repositories (3 complete locally, 3 blobless clones from gitee mirrors)
 python code/analysis/06_evolution.py --out data/evolution_primitive_usage.csv \
     --repo boltdb=... --repo etcd=... --repo grpc-go=...
 python code/analysis/06_evolution.py --out data/evolution_primitive_usage.csv --append \
     --repo kubernetes=/tmp/evo/k8s --repo docker=/tmp/evo/moby
 python code/analysis/06_evolution.py --out data/evolution_primitive_usage.csv --append --catfile \
-    --repo cockroachdb=/tmp/evo/crdb          # Windows 非法路径的兜底
+    --repo cockroachdb=/tmp/evo/crdb          # fallback for Windows-invalid paths
 
-# 论文曲线反解 + 出图
+# recover the paper's curves + plot
 python code/analysis/extract_fig23.py --pdf ../../go-study.pdf --panel 2 --out data/fig2_paper_raw.csv
 python code/analysis/extract_fig23.py --pdf ../../go-study.pdf --panel 3 --out data/fig3_paper_raw.csv
 python code/analysis/07_fig23.py
