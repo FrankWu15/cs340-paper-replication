@@ -369,51 +369,64 @@ executing it conventionally would miss it.
 
 ## 8. Reproduction Steps
 
+The commands in this section are the current personal entry points, run from the repository root. The measurements
+reported above retain their historical environment and archived logs. For the pinned container and host kernel,
+prerequisites, timing estimates and file-level source inventory, use the
+[personal replication guide](../../docs/SEMLIII-README.md).
+
 ### 8.1 BoltDB (needs Linux/WSL2 + Go 1.6.4)
 
 ```bash
-cd code/harness
-bash xu_boltdb_setup.sh          # download the 4 source snapshots (2 defects × buggy/fixed)
-
-bash xu_boltdb_run.sh 02 buggy   # expected: Close returns immediately and the commit crashes
-bash xu_boltdb_run.sh 02 fixed   # expected: Close blocks ~55ms then the commit succeeds
-bash xu_boltdb_run.sh 03 buggy   # expected: deadlock
-bash xu_boltdb_run.sh 03 fixed   # expected: returns an error normally
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh check
+bash scripts/xu_run.sh boltdb  # download four snapshots and verify both buggy/fixed contrasts
 ```
 
-Running needs Go 1.6.4, default path `/usr/local/go-versions/go1.6.4`, overridable with `GOROOT=...`;
-the working directory defaults to `code/harness/_work`, overridable with `WORK=...`. The trigger programs come from
+The personal installer places Go 1.6.4 in `.xu-tools/go1.6.4` by default; `XU_TOOLS_DIR` relocates the installation,
+and `XU_GO_BOLT` can select an existing exact-version executable. The unified runner keeps source snapshots, caches
+and fresh per-run outputs under `.xu-work/`, overridable with `XU_WORK`. It expects the buggy programs to exit 2 with
+their target panic/deadlock and the fixed programs to exit 0 with successful completion. The trigger programs are
 `code/cases/non-blocking/boltdb-341/code/main.go` and
 `code/cases/blocking/boltdb-begin-lock-leak/code/main.go`.
 
+The lower-level `code/harness/xu_boltdb_setup.sh` and `xu_boltdb_run.sh` remain available for individual sides.
+Invoked directly, their workspace defaults to `code/harness/_work` and can be changed with `WORK`. This lower-level
+default differs from the unified runner's `.xu-work/`; it is not the recommended isolated rerun entry point.
+
 ### 8.2 gRPC-Go (personal module entry / the team's shared driver)
 
-Cases 3 and 4 both re-run under Go 1.22.9 + module, with sources downloaded automatically by commit:
+After the personal setup above, cases 3 and 4 use Go 1.22.9 in `.xu-tools/go1.22.9` by default. `GO1424` and `GO1546`
+allow an explicit executable override with exact-version checking. Sources are downloaded automatically by commit:
 
 ```bash
 # case 3: DialContext goroutine leak (official regression test)
-bash code/cases/blocking/grpc-1424/code/xu-run-1229.sh 3 60
+bash scripts/xu_run.sh grpc1424
 
 # case 3: goroutine residue observation on the real DialContext path (section 5's supplementary experiment)
-bash code/cases/blocking/grpc-1424/code/xu-observe-leak.sh
+bash scripts/xu_run.sh leak
 
 # case 4: concurrent WriteStatus
-bash code/cases/non-blocking/grpc-1546/run.sh 200 3
+bash scripts/xu_run.sh grpc1546
 ```
 
-Both scripts download the official sources for both sides, check the key files' sha256 and fill in the test files
-before running; exit codes are uniformly `0` comparison holds / `2` buggy not reproduced / `3` fixed failed / `4`
-source or environment problem.
+The underlying drivers download official sources for both sides, check the key files' sha256 and install the test
+files before running. The unified entry point assigns source/cache locations and fresh output directories under
+`.xu-work/`; it preserves the committed evidence. Exit codes are `0` comparison holds / `2` buggy not reproduced /
+`3` fixed or control failed / `4` source, environment, archive or completion problem.
 Case 3's archived output is in `code/cases/blocking/grpc-1424/logs/xu/1229/`: buggy 3/3 `FAIL(assert)`, fixed 3/3 `PASS`.
 
-`xu-observe-leak.sh` first does the same preparation in a dedicated source directory `$HOME/grpc1424-leak/`, then copies
-the probe and runs the full matrix (30 independent processes, about 3 minutes), writing to
-`logs/xu/leak-observation/` and `results/xu/leak-observation/summary.csv`. It refuses to overwrite existing archives;
-add `XU_OBS_FORCE=1` if you really need to re-run. The verdict also requires the archive records to match the matrix
+The observation driver copies the same probe to both snapshots and runs the complete 30-process matrix (about
+3 minutes excluding first-build/network overhead). The recommended `xu_run.sh leak` command overrides the
+lower-level source and output defaults with isolated `.xu-work/` locations. Direct invocation of
+`code/cases/blocking/grpc-1424/code/xu-observe-leak.sh` instead defaults to `$HOME/grpc1424-leak/` for sources and the
+case's `logs/xu/leak-observation/` and `results/xu/leak-observation/` directories for output. That direct driver refuses
+existing output unless `XU_OBS_FORCE=1` is explicitly selected; prefer the isolated entry point when retaining evidence.
+The verdict requires the archive records to match the matrix
 definition item by item (30 by default, none missing, none extra, none duplicated), the buggy residual = N, the fixed
 side 0, the non-blocking control 0, and every call returned; failing any one of these exits non-zero
 (`2` not observed / `3` residual on the fixed side or the control / `4` environment problem, call not returned, or
-incomplete archive), and anomalous runs or incomplete records are never counted as success.
+incomplete archive). It also checks successful process exits, OK verdicts, accepted source/probe hashes and the required
+logs and dumps; judge-only mode applies the same archive checks. Anomalous or incomplete records do not count as success.
 
 Case 3 has another intra-team cross-validation path: `code/cases/blocking/grpc-1424/run.sh` calls the shared driver
 `p4_case.sh`, going through Go 1.10.8 + `GOPATH`. That driver hard-codes `GOROOT=/usr/local/go1.10.8`, and the archived

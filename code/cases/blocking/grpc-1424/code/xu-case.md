@@ -117,25 +117,38 @@ in `../notes/source-diff.txt`.
 
 ## Note on What the Verdict Establishes
 
-This case's test calls `cc.lbWatcher(doneChan)` directly and never goes through the whole `DialContext`, so **it verifies
-the notification contract (whether `doneChan` is closed), not the goroutine count directly**. The real consequence of
-breaking that contract is that the goroutine inside `DialContext` blocks forever; that conclusion comes from code-path
-analysis and was not measured with `runtime.NumGoroutine()` or a goroutine dump.
+The official regression test calls `cc.lbWatcher(doneChan)` directly rather than the complete `DialContext` path, so
+**it verifies the notification contract (whether `doneChan` is closed), not the goroutine count directly**.
 
-To strengthen it, an end-to-end case could be added: call `DialContext` with a timed-out ctx, have the balancer close
-early, and count goroutines before and after. The current version does not include such a case.
+The supplementary experiment below now measures the separate consequence through real public-API `DialContext`
+calls. After cancellation or a deadline returns control to the caller, goroutine dumps show the buggy helper still
+blocked on `doneChan`; the fixed side and non-blocking controls have no residual target stack. The complete matrix
+contains 30 independent processes. The notification assertion and the post-return residue measurement are distinct
+layers of evidence; the latter is no longer based only on code-path inference.
 
 ## Re-running (Go 1.22.9 + module)
 
+From the repository root, use the personal setup and isolated runner:
+
 ```bash
-bash code/cases/blocking/grpc-1424/code/xu-run-1229.sh          # 3 rounds
-bash code/cases/blocking/grpc-1424/code/xu-run-1229.sh 3 60     # iters timeout
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh check
+bash scripts/xu_run.sh grpc1424  # official regression test, 3 rounds per side
+bash scripts/xu_run.sh leak      # real DialContext observation, 30 processes
 ```
 
-The script downloads both sides' sources by commit into `$HOME/grpc1424/{buggy,fixed}`, checks the sha256 of
-`clientconn.go`, fills in a test file consistent with the fixed version, copies the `go.mod`/`go.sum` from `notes/` and
-then runs; the verdict is buggy `FAIL(assert)` ×3 and fixed `PASS` ×3, with exit-code semantics the same as grpc#1546's
-`run.sh` (0 contrast holds / 2 not reproduced / 3 fixed failed / 4 environment problem).
+The installer uses `.xu-tools/go1.22.9` by default; `XU_TOOLS_DIR` can relocate the toolchains. The runner writes fresh
+results and source workspaces under `.xu-work/`, overridable with `XU_WORK`. See the
+[personal replication guide](../../../../../docs/SEMLIII-README.md) for the pinned container/kernel and prerequisites.
+
+The lower-level official-test driver remains `bash code/cases/blocking/grpc-1424/code/xu-run-1229.sh 3 60`
+(`iters`, `timeout`). Invoked directly, it downloads sources to `$HOME/grpc1424/{buggy,fixed}`; the isolated runner
+overrides that location. It verifies `clientconn.go`, installs the identical official test and module files on both
+sides, and expects buggy `FAIL(assert)` times three and fixed `PASS` times three. Set `XU1424_LOGDIR` to a fresh output
+directory when using this lower-level driver directly to preserve existing evidence.
+
+Exit codes remain 0 for a confirmed contrast, 2 for no buggy effect, 3 for a failed fixed/control side, and 4 for a
+source, build, environment or archive problem.
 
 This round's archived logs are in `../logs/xu/1229/`: buggy hit 3/3 and fixed passed 3/3, with `env.txt` recording the
 sha256 of both sides' `clientconn.go`, test file and dependency files.
