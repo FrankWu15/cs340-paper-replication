@@ -78,3 +78,17 @@ Evidence is in `logs/vm-1128/` (`SUMMARY.md`, the two CSVs, 18 logs), probes and
 - Xu Ruxuan's setup: Go 1.6.4, `code/main.go` run directly with `go run`, each version's source snapshot in its own GOPATH
 
 Details in `code/README-upstream.md` and `report/appendix/xu-1357-report.md`.
+
+## Semliii's personal deployment and validation
+
+From the repository root, install the exact personal Go 1.6.4/1.22.9 toolchains
+without changing the existing VM setup or the other members' toolchains:
+
+```bash
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh boltdb
+```
+
+Reruns write to `.xu-work/`; existing evidence remains preserved. See the
+[personal replication guide](../../../../docs/SEMLIII-README.md) for prerequisites, environment pins,
+expected results, timing, sources and the complete file-level change inventory.

@@ -1,37 +1,33 @@
 #!/usr/bin/env bash
-# Fetch the source snapshots required by the two cases and lay them out for the GOPATH layout
-#
-# Usage:
-#   bash setup.sh
-#
-# Environment variables:
-#   WORK      working directory, default ./_work
-#   GOPROXY   prefix of the source download proxy, default https://ghproxy.net/
-#             if GitHub is directly reachable from this machine, set GOPROXY to an empty string
+# Download the four pinned BoltDB snapshots into separate GOPATH workspaces.
+# Usage (repository root): bash code/harness/xu_boltdb_setup.sh
+# WORK: workspace root, default <harness>/_work.
+# XU_SOURCE_PROXY: optional source-download proxy prefix; direct GitHub by default.
+# GOPROXY: legacy proxy-prefix override here, not a Go module proxy.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="${WORK:-$HERE/_work}"
-PREFIX="${GOPROXY-https://ghproxy.net/}"
+PREFIX="${XU_SOURCE_PROXY-${GOPROXY-}}"
 
-# case directory name : buggy commit : fixed commit
+# case directory : buggy commit : fixed commit
 CASES=(
   "02-close-race:55af28c19cd84431e1f3c5b132a07c1deecff10b:e929eba364732aa3a7eb76e2c9c38b7d23b8a980"
   "03-begin-lock-leak:01bc9be72f46f0f1978b1f1581440c399b3a7684:defdb743cdca840890fea24c3111a7bffe5cc0a3"
 )
 
-fetch_zip() {  # $1=owner/repo  $2=sha  $3=target directory
+fetch_zip() {  # $1=owner/repo  $2=sha  $3=destination
   local repo=$1 sha=$2 dst=$3
   if [ -f "$dst/db.go" ]; then
-    echo "  already present, skipping"
+    echo "  Already present; skipping"
     return 0
   fi
   local tmp; tmp=$(mktemp -d)
   local url="${PREFIX}https://github.com/$repo/archive/$sha.zip"
-  echo "  downloading $repo@${sha:0:8}"
+  echo "  Downloading $repo@${sha:0:8}"
   if ! curl -fsSL --retry 2 -o "$tmp/a.zip" "$url"; then
-    echo "  download failed: $url" >&2
-    echo "  if GitHub is directly reachable, try: GOPROXY= bash setup.sh" >&2
+    echo "  Download failed: $url" >&2
+    echo "  For direct access use GOPROXY= bash code/harness/xu_boltdb_setup.sh; otherwise set XU_SOURCE_PROXY" >&2
     rm -rf "$tmp"; return 1
   fi
   unzip -q -o "$tmp/a.zip" -d "$tmp/x"
@@ -56,4 +52,4 @@ for line in "${CASES[@]}"; do
 done
 
 echo
-echo "done. sources are under $WORK"
+echo "Done. Sources are in $WORK"

@@ -40,8 +40,8 @@ The fix makes `Close()` additionally take the write lock and the mmap read lock:
 ## Reproduction Method
 
 ```bash
-bash run.sh 02 buggy    # expected: Close returns immediately, then Commit crashes
-bash run.sh 02 fixed    # expected: Close blocks until the transaction commits
+bash code/harness/xu_boltdb_run.sh 02 buggy    # expected: Close returns immediately, then Commit crashes
+bash code/harness/xu_boltdb_run.sh 02 fixed    # expected: Close blocks until the transaction commits
 ```
 
 The program's (`main.go`) sequence:
@@ -82,3 +82,17 @@ The fix's `mmaplock` uses `RLock`, so it only blocks an in-progress remap and **
 Measured by changing the reproduction to "read transaction held open + Close", the fixed version crashes as well — that is
 the fix's coverage boundary, not a reproduction failure. The real mutual-exclusion point is `rwlock`, shared with write
 transactions.
+
+## Semliii's personal deployment and validation
+
+From the repository root, install the exact personal Go 1.6.4/1.22.9 toolchains
+without changing the existing VM setup or the other members' toolchains:
+
+```bash
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh boltdb
+```
+
+Reruns write to `.xu-work/`; existing evidence remains preserved. See the
+[personal replication guide](../../../../../docs/SEMLIII-README.md) for prerequisites, environment pins,
+expected results, timing, sources and the complete file-level change inventory.

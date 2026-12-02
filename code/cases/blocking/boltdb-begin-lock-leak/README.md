@@ -66,3 +66,17 @@ GOPATH=<separate gopath> go run code/main.go
 
 The two versions' source snapshots sit under separate GOPATHs to avoid contaminating each other; download and switch
 steps are in section 8 of `report/appendix/xu-1357-report.md`.
+
+## Semliii's personal deployment and validation
+
+From the repository root, install the exact personal Go 1.6.4/1.22.9 toolchains
+without changing the existing VM setup or the other members' toolchains:
+
+```bash
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh boltdb
+```
+
+Reruns write to `.xu-work/`; existing evidence remains preserved. See the
+[personal replication guide](../../../../docs/SEMLIII-README.md) for prerequisites, environment pins,
+expected results, timing, sources and the complete file-level change inventory.

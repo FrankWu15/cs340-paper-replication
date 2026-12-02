@@ -87,3 +87,18 @@ bash code/xu-observe-leak.sh       # Go 1.22.9 + module mode (goroutine residue 
 
 Xu Ruxuan's setup (Go 1.22.9 + module) is documented in `code/xu-case.md` and `notes/env.md`; it is an independent
 path from `run.sh` above.
+
+## Semliii's personal deployment and validation
+
+From the repository root, install the exact personal Go 1.6.4/1.22.9 toolchains
+without changing the existing VM setup or the other members' toolchains:
+
+```bash
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh grpc1424
+bash scripts/xu_run.sh leak
+```
+
+Reruns write to `.xu-work/`; existing evidence remains preserved. See the
+[personal replication guide](../../../../docs/SEMLIII-README.md) for prerequisites, environment pins,
+expected results, timing, sources and the complete file-level change inventory.

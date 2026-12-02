@@ -67,3 +67,17 @@ match the commit it errors out, and a re-download needs `GRPC1546_REBUILD=1`. So
 
 Exit codes: `0` contrast holds, `2` buggy not reproduced, `3` fixed did not fully pass, `4` source/build/environment
 problem.
+
+## Semliii's personal deployment and validation
+
+From the repository root, install the exact personal Go 1.6.4/1.22.9 toolchains
+without changing the existing VM setup or the other members' toolchains:
+
+```bash
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh grpc1546
+```
+
+Reruns write to `.xu-work/`; existing evidence remains preserved. See the
+[personal replication guide](../../../../docs/SEMLIII-README.md) for prerequisites, environment pins,
+expected results, timing, sources and the complete file-level change inventory.

@@ -25,6 +25,9 @@ file belongs is defined in [docs/PLACEMENT.md](docs/PLACEMENT.md); where the old
 | icecream1293 | Li Zhenwei | 1240012318 |
 | Semliii | Xu Ruxuan | 1240011357 |
 
+Semliii's four cases, pinned personal environment, complete rerun commands and file-level changes:
+[Personal replication guide](docs/SEMLIII-README.md).
+
 ## Selected Paper
 
 - **Title**: Understanding Real-World Concurrency Bugs in Go (ASPLOS 2019)

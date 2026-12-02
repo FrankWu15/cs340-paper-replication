@@ -226,3 +226,18 @@ Source preparation reuses `xu-run-1229.sh` (in the dedicated directory `$HOME/gr
 - `../logs/xu/leak-observation/<side>/<mode>/N<n>/round<r>/`: `metrics.json`, `env.json`, `stdout.log`, the full goroutine dump (two copies each for the first two and the last call of every round)
 - `../logs/xu/leak-observation/env.txt`: toolchain, both sides' commit hashes and key file sha256
 - `../results/xu/leak-observation/summary.csv`: one row per independent process
+
+## Semliii's personal deployment and validation
+
+From the repository root, install the exact personal Go 1.6.4/1.22.9 toolchains
+without changing the existing VM setup or the other members' toolchains:
+
+```bash
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh grpc1424
+bash scripts/xu_run.sh leak
+```
+
+Reruns write to `.xu-work/`; existing evidence remains preserved. See the
+[personal replication guide](../../../../../docs/SEMLIII-README.md) for prerequisites, environment pins,
+expected results, timing, sources and the complete file-level change inventory.

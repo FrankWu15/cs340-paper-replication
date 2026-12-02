@@ -420,3 +420,24 @@ Case 3 has another intra-team cross-validation path: `code/cases/blocking/grpc-1
 log's `env.txt` records `uname=Linux 4.15.0-213-generic`, showing that result was produced in a 1.10.8 environment;
 this machine's WSL has the same version installed at `/usr/local/go-versions/go1.10.8`, so local re-runs go through the
 module entry above, leaving the shared driver untouched.
+
+## Semliii's personal deployment and validation
+
+From the repository root, install the exact personal Go 1.6.4/1.22.9 toolchains
+without changing the existing VM setup or the other members' toolchains:
+
+```bash
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh all
+```
+
+Reruns write to `.xu-work/`; existing evidence remains preserved. See the
+[personal replication guide](../../docs/SEMLIII-README.md) for prerequisites, environment pins,
+expected results, timing, sources and the complete file-level change inventory.
+
+Personal contribution statement: Xu Ruxuan (1240011357, GitHub Semliii) implemented
+the two BoltDB contrasts, the independent Go 1.22.9 #1424 runner and DialContext
+probe, the #1546 reproduction, and the personal deployment/validation path.
+Other members' independent results remain attributed to them. The original
+measurements above retain their historical environment; fresh runs record their
+own environment and do not replace those measurements.

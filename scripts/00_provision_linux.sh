@@ -5,6 +5,8 @@
 # No personal paths anywhere: install locations, mirrors and versions are all overridable by environment variables.
 #
 # Usage (inside the VM):
+#   bash scripts/00_provision_linux.sh --personal          # Semliii: Go 1.6.4/1.22.9, no sudo
+#   bash scripts/00_provision_linux.sh --personal --help   # personal requirements and usage
 #   sudo bash scripts/00_provision_linux.sh                 # the 12 system-level steps
 #   sudo bash scripts/00_provision_linux.sh --with-repos    # also fetch the 6 upstream repos and pin their commits
 #   sudo bash scripts/00_provision_linux.sh --report-only   # only rewrite the environment report
@@ -19,6 +21,10 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="$(cd "$HERE/.." && pwd)"
+if [ "${1:-}" = --personal ]; then
+  shift
+  exec bash "$HERE/xu_setup.sh" "$@"
+fi
 REPORT="$PROJECT/results/out/linux_env_report.md"
 
 GO_LEGACY_VER="${GO_LEGACY_VER:-1.10.8}"
@@ -38,7 +44,7 @@ for arg in "$@"; do
     -h|--help)
       sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0 ;;
-    *) echo "unknown argument: $arg (available: --with-repos / --report-only / --help)" >&2; exit 2 ;;
+    *) echo "unknown argument: $arg (available: --personal / --with-repos / --report-only / --help)" >&2; exit 2 ;;
   esac
 done
 

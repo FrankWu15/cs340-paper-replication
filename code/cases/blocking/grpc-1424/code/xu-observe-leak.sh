@@ -1,43 +1,29 @@
 #!/usr/bin/env bash
-# grpc#1424 personal experiment entry point: observing goroutine leaks on the real DialContext path
-#
-# Relationship to xu-run-1229.sh:
-#   this script first uses xu-run-1229.sh to download / verify / patch tests in the dedicated source directories
-#   (1 round, as the baseline), then copies probe/xu_dialcontext_leak_test.go verbatim into both source trees
-#   and runs the matrix process by process with go test.
-#   It changes no product code and does not overwrite the evidence already archived under logs/xu/1229.
-#
-# Experiment matrix (main experiment 12 separate processes + control 12 + deadline 6):
-#   cancel    N=1,10  3 rounds each  both sides  -- main experiment
-#   noblock   N=1,10  3 rounds each  both sides  -- control: rules out residue caused by the probe itself / cleanup logic
-#   deadline  N=1     3 rounds each  both sides  -- supplement: the real path where an outer deadline expires
-#
-# Usage:
-#   ./xu-observe-leak.sh               run the full matrix
-#   XU_OBS_FORCE=1 ./xu-observe-leak.sh   overwrite the existing output directory and rerun
-#   XU_OBS_JUDGE_ONLY=1 ./xu-observe-leak.sh  do not rerun, only recompute the summary and verdict for existing archives
-#                                          (use XU_OBS_ROUNDS when the archived round count is not the default 3)
-#
-# Overridable variables:
-#   XU1424_BUGGY / XU1424_FIXED  dedicated source directories, default $HOME/grpc1424-leak/{buggy,fixed}
-#   XU_OBS_LOG                   log root, default <case>/logs/xu/leak-observation
-#   XU_OBS_RES                   results root, default <case>/results/xu/leak-observation
-#   XU_WINDOW_MS                 observation window after each call returns, default 200
-#   GO1424                       go executable
-#
-# Exit codes: 0 observation holds (archive matches the matrix, buggy residue = N, fixed and the non-blocking
-#               control are both 0, every call returned)
-#            2 buggy did not reach N (not observed)  3 fixed or the non-blocking control still shows residue
-#              (the control is broken)
-#            4 source/build/environment problem, some call did not return, or the archive does not match the
-#              matrix (missing entry / duplicate / empty directory)
+# Observe residual goroutines through real DialContext calls, grpc#1424.
+# Prepare independent source trees with xu-run-1229.sh (one baseline round),
+# copy the identical public-API probe to both sides, then run independent processes.
+# Product code and the archived logs/xu/1229 evidence remain unchanged.
+# Matrix: cancel N=1,10; nonblocking N=1,10; deadline N=1; both sides, 3 rounds.
+# Usage: bash xu-observe-leak.sh
+# XU_OBS_FORCE=1: explicitly replace this experiment's output directories.
+# XU_OBS_JUDGE_ONLY=1: validate an existing archive without rerunning processes.
+# XU_OBS_ROUNDS: expected rounds, default 3 (also applies to judge-only mode).
+# XU1424_BUGGY/FIXED: source trees, default $HOME/grpc1424-leak/{buggy,fixed}.
+# XU_OBS_LOG: raw archive, default <case>/logs/xu/leak-observation.
+# XU_OBS_RES: summary output, default <case>/results/xu/leak-observation.
+# XU_WINDOW_MS: post-return observation window, default 200 ms.
+# GO1424: exact Go executable; otherwise use the personal installation.
+# Exit: 0 observed with complete clean records, 2 buggy residue below N,
+# 3 fixed/control residue, 4 environment/metadata/archive/completion error.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CASE="$(dirname "$HERE")"
 BUGGY="${XU1424_BUGGY:-$HOME/grpc1424-leak/buggy}"
 FIXED="${XU1424_FIXED:-$HOME/grpc1424-leak/fixed}"
-GOBIN="${GO1424:-/usr/local/go-versions/go1.22.9/bin/go}"
+source "$CASE/../../../../scripts/xu_env.sh"
+unset GOROOT
+GOBIN="$GO1424"
 OUT="${XU_OBS_LOG:-$CASE/logs/xu/leak-observation}"
 RES="${XU_OBS_RES:-$CASE/results/xu/leak-observation}"
 PROBE="$CASE/probe/xu_dialcontext_leak_test.go"
@@ -45,9 +31,8 @@ WINDOW_MS="${XU_WINDOW_MS:-200}"
 ROUNDS="${XU_OBS_ROUNDS:-3}"
 JUDGE_ONLY="${XU_OBS_JUDGE_ONLY:-0}"
 
-# The single definition of the experiment matrix: both the run and the archive-completeness check read it here,
-# so changing the matrix means changing these three lines only.
-#   cancel / noblock each have two N levels, deadline is fixed at N=1; both sides (buggy/fixed) are run.
+# Both execution and archive validation use this single matrix definition.
+# cancel/nonblocking use two N levels; deadline uses N=1; run both sides.
 MODES_DUAL="cancel noblock"
 MODES_SINGLE="deadline"
 NS="1 10"
@@ -71,41 +56,41 @@ BAD=0
 
 log() { echo "$*"; }
 
-# ---------------------------------------------------------------- preparation
+# ---------------------------------------------------------------- Preparation
 
 check_probe() {
-  [ -f "$PROBE" ] || { log "probe not found: $PROBE"; return 1; }
+  [ -f "$PROBE" ] || { log "Missing probe: $PROBE"; return 1; }
   PROBE_SHA=$(sha256sum "$PROBE" | cut -d' ' -f1)
-  log "  probe sha256=$PROBE_SHA"
+  log "  Probe sha256=$PROBE_SHA"
 }
 
 prepare_sources() {
-  log "== 1/4 preparing sources with xu-run-1229.sh (1 baseline round)"
+  log "== 1/4 Prepare sources with xu-run-1229.sh (one baseline round)"
   XU1424_BUGGY="$BUGGY" XU1424_FIXED="$FIXED" XU1424_LOGDIR="$OUT/prep-baseline" \
     bash "$HERE/xu-run-1229.sh" 1 60 > /dev/null 2>&1
   local rc=$?
   if [ "$rc" -eq 4 ]; then
-    log "  [env] source preparation failed (rc=4), see $OUT/prep-baseline/summary.txt"
+    log "  [env] Source preparation failed (rc=4); see $OUT/prep-baseline/summary.txt"
     return 4
   fi
-  [ "$rc" -ne 0 ] && log "  [warn] baseline rc=$rc (not an environment problem, continuing)"
+  [ "$rc" -ne 0 ] && log "  [warn] Baseline rc=$rc (not an environment error; continuing)"
   local a b
   a=$(sha256sum "$BUGGY/clientconn.go" | cut -d' ' -f1)
   b=$(sha256sum "$FIXED/clientconn.go" | cut -d' ' -f1)
   [ "$a" = "$H_BUG" ] || { log "  buggy/clientconn.go does not match $BUG_SHA: $a"; return 4; }
   [ "$b" = "$H_FIX" ] || { log "  fixed/clientconn.go does not match $FIX_SHA: $b"; return 4; }
-  log "  source verification passed: buggy=$(cat "$BUGGY/.src_sha")  fixed=$(cat "$FIXED/.src_sha")"
+  log "  Source verified: buggy=$(cat "$BUGGY/.src_sha")  fixed=$(cat "$FIXED/.src_sha")"
 }
 
 install_probe() {
-  log "== 2/4 copying the probe into both source trees"
+  log "== 2/4 Copy the probe into both source trees"
   local d
   for d in "$BUGGY" "$FIXED"; do
     cp "$PROBE" "$d/xu_dialcontext_leak_test.go" || return 1
     [ "$(sha256sum "$d/xu_dialcontext_leak_test.go" | cut -d' ' -f1)" = "$PROBE_SHA" ] \
-      || { log "  probe copy hash mismatch in $d"; return 1; }
+      || { log "  $d Probe copy hash mismatch"; return 1; }
   done
-  log "  both sides carry an identical probe"
+  log "  Both probe copies match"
 }
 
 write_env() {
@@ -129,7 +114,7 @@ write_env() {
   } > "$OUT/env.txt"
 }
 
-# ---------------------------------------------------------------- single process
+# ---------------------------------------------------------------- One process
 
 run_one() {  # side mode n round
   local side="$1" mode="$2" n="$3" round="$4"
@@ -165,13 +150,13 @@ EOF
   return 0
 }
 
-# ---------------------------------------------------------------- summary
+# ---------------------------------------------------------------- Summary
 
 build_summary() {
-  log "== 4/4 generating summary.csv"
+  log "== 4/4 Generate summary.csv"
   mkdir -p "$RES"
-  python3 - "$OUT" "$RES/summary.csv" "$ROUNDS" "$NS" "$MODES_DUAL" "$MODES_SINGLE" <<'PY'
-import csv, glob, json, os, sys
+  python3 - "$OUT" "$RES/summary.csv" "$ROUNDS" "$NS" "$MODES_DUAL" "$MODES_SINGLE" "$BUG_SHA" "$FIX_SHA" "$PROBE" "$XU_ARCHIVE_PROBE_SHA256" <<'PY'
+import csv, glob, hashlib, json, os, sys
 
 root, out_csv = sys.argv[1], sys.argv[2]
 rounds = int(sys.argv[3])
@@ -179,11 +164,44 @@ ns = [int(x) for x in sys.argv[4].split()]
 dual = sys.argv[5].split()
 single = sys.argv[6].split()
 rows = []
+archive_errors = []
+source_shas = {'buggy': sys.argv[7], 'fixed': sys.argv[8]}
+with open(sys.argv[9], 'rb') as f:
+    probe_sha = hashlib.sha256(f.read()).hexdigest()
+# Preserve published evidence from the original probe after its English-only
+# translation, using the historical hash explicitly pinned in the environment lock.
+accepted_probe_shas = {probe_sha, sys.argv[10]}
 for mp in sorted(glob.glob(os.path.join(root, '*', '*', 'N*', 'round*', 'metrics.json'))):
     d = os.path.dirname(mp)
-    m = json.load(open(mp, encoding='utf-8'))
     ep = os.path.join(d, 'env.json')
-    e = json.load(open(ep, encoding='utf-8')) if os.path.exists(ep) else {}
+    try:
+        with open(mp, encoding='utf-8') as f:
+            m = json.load(f)
+        with open(ep, encoding='utf-8') as f:
+            e = json.load(f)
+        if not isinstance(m, dict) or not isinstance(e, dict):
+            raise ValueError('metrics/env must be JSON objects')
+        for field in ('n', 'round', 'returned_calls', 'target_stacks_before',
+                      'target_stacks_after', 'goroutines_before', 'goroutines_after'):
+            if type(m.get(field)) is not int or m[field] < 0:
+                raise ValueError('invalid numeric field: ' + field)
+        if not isinstance(m.get('per_call'), list) or any(not isinstance(c, dict) for c in m['per_call']):
+            raise ValueError('invalid per_call')
+        side, mode, n_dir, round_dir = os.path.relpath(d, root).split(os.sep)
+        if (m.get('version'), m.get('context_mode'), m['n'], m['round']) != (side, mode, int(n_dir[1:]), int(round_dir[5:])):
+            raise ValueError('record identity differs from archive directory')
+    except (OSError, ValueError, TypeError) as exc:
+        archive_errors.append((os.path.relpath(d, root), str(exc)))
+        continue
+    # Judge-only must apply the same process-success rule as a fresh run.
+    # Metadata is checked against the pinned sources and known probes.
+    if type(e.get('exit_code')) is not int or e['exit_code'] != 0 or e.get('verdict') != 'OK':
+        archive_errors.append((os.path.relpath(d, root), 'process did not complete successfully'))
+    if e.get('version') != side or e.get('source_sha') != source_shas.get(side) or e.get('probe_sha256') not in accepted_probe_shas:
+        archive_errors.append((os.path.relpath(d, root), 'source/probe provenance mismatch'))
+    for filename in ('stdout.log', 'dump_before.dump.txt', 'dump_after.dump.txt'):
+        if not os.path.isfile(os.path.join(d, filename)):
+            archive_errors.append((os.path.relpath(d, root), 'missing ' + filename))
     per = [c.get('target_stacks_after') for c in m.get('per_call', [])]
     rows.append({
         'version': m.get('version') or e.get('version', ''),
@@ -198,7 +216,8 @@ for mp in sorted(glob.glob(os.path.join(root, '*', '*', 'N*', 'round*', 'metrics
         'target_stacks_after': m.get('target_stacks_after'),
         'observation_window_ms': m.get('observation_window_ms'),
         'exit_code': e.get('exit_code', ''),
-        'raw_log': os.path.relpath(e.get('raw_log', d), os.path.dirname(root)),
+        # Archives can be moved to another machine; do not reuse the old absolute path.
+        'raw_log': os.path.relpath(os.path.join(d, 'stdout.log'), os.path.dirname(root)),
         'lbwatcher_stacks_after': m.get('lbwatcher_stacks_after'),
         'goroutines_before': m.get('goroutines_before'),
         'goroutines_after': m.get('goroutines_after'),
@@ -218,18 +237,15 @@ with open(out_csv, 'w', newline='', encoding='utf-8') as f:
         w.writerow(r)
 print(f"  {len(rows)} rows -> {out_csv}")
 
-# Verdict: cancel/deadline expect buggy=n, fixed=0; noblock expects 0 on both sides;
-# every one of the N calls in each process must return (if one does not, "residue = N" may just mean it is stuck,
-# which cannot be counted as an observation holding).
+# cancel/deadline require buggy=N and fixed=0; nonblocking requires zero on both sides.
+# Every call must return; N blocked calls alone do not prove post-return residue.
 bad_fix = [r for r in rows if r['context_mode'] != 'noblock' and r['version'] == 'fixed' and r['target_stacks_after']]
 weak = [r for r in rows if r['context_mode'] != 'noblock' and r['version'] == 'buggy' and r['target_stacks_after'] != r['n']]
 ctrl = [r for r in rows if r['context_mode'] == 'noblock' and r['target_stacks_after']]
 not_ret = [r for r in rows if str(r['returned_calls']) != str(r['n'])]
 
-# Archive completeness: derive the expected (side, mode, N, round) combinations from the matrix definition
-# and compare them one by one with the records actually present.
-# With empty directories, missing rounds or duplicate records all the counts above are 0, which would be
-# misjudged as holding, so this must be checked separately.
+# Compare actual (side, mode, N, round) records with the complete expected matrix.
+# Independently reject empty archives, missing rounds and duplicate records.
 expected = set()
 for mode in dual:
     for n in ns:
@@ -246,19 +262,22 @@ missing = sorted(expected - seen)
 extra = sorted(seen - expected)
 dup = len(actual) - len(seen)
 
-print(f"  archive: expected {len(expected)} entries, found {len(actual)} ({len(seen)} unique), "
+print(f"  Archive: expected {len(expected)}, actual {len(actual)} (unique {len(seen)}), "
       f"missing {len(missing)}, extra {len(extra)}, duplicate {dup}")
 for k in missing[:5]:
-    print(f"    missing: {k[0]} {k[1]} N={k[2]} round{k[3]}")
+    print(f"    Missing: {k[0]} {k[1]} N={k[2]} round{k[3]}")
 for k in extra[:5]:
-    print(f"    extra: {k[0]} {k[1]} N={k[2]} round{k[3]}")
-print(f"  checks: fixed residual {len(bad_fix)} rows, buggy below N {len(weak)} rows, "
-      f"noblock residual {len(ctrl)} rows, calls not all returned {len(not_ret)} rows")
+    print(f"    Extra: {k[0]} {k[1]} N={k[2]} round{k[3]}")
+print(f"  Contrast: fixed residue {len(bad_fix)}, buggy below N {len(weak)}, "
+      f"nonblocking residue {len(ctrl)}, incomplete calls {len(not_ret)}")
+print(f"  Archive process/provenance/file errors: {len(archive_errors)}")
+for path, reason in archive_errors[:5]:
+    print(f"    {path}: {reason}")
 with open(os.path.join(os.path.dirname(out_csv), 'verdict.txt'), 'w') as f:
     f.write(f"bad_fix={len(bad_fix)}\nweak={len(weak)}\nctrl={len(ctrl)}\n"
             f"not_returned={len(not_ret)}\nrows={len(actual)}\n"
             f"expected={len(expected)}\nmissing={len(missing)}\n"
-            f"extra={len(extra)}\ndup={dup}\n")
+            f"extra={len(extra)}\ndup={dup}\narchive_errors={len(archive_errors)}\n")
 sys.exit(0)
 PY
 }
@@ -276,13 +295,11 @@ for r in rows:
 PY
 }
 
-# ---------------------------------------------------------------- acceptance
+# ---------------------------------------------------------------- Acceptance
 
-# All four conditions must hold for the observation to count: the archive aligns entry by entry with the matrix
-# definition (nothing missing, extra or duplicated), the buggy version reaches N, the fixed version is 0, the
-# non-blocking control is 0, and all N calls in every process return
-# (without returns the residue count is untrustworthy, and with empty directories every count is 0, so
-# completeness has to be checked separately).
+# Acceptance requires an exact matrix match without missing/extra/duplicate records,
+# buggy residue=N, fixed/control residue=0, and all N calls returned per process.
+# Completion and archive integrity are independent prerequisites.
 finish() {
   local vf="$RES/verdict.txt"
   if [ -f "$vf" ]; then
@@ -292,26 +309,27 @@ finish() {
     BUG_FAILS="${weak:-0}"
     CTRL_RESIDUAL="${ctrl:-0}"
     NOT_RETURNED="${not_returned:-0}"
+    RECORD_BAD="${archive_errors:-1}"
     ARCHIVE_BAD=$(( ${missing:-1} + ${extra:-0} + ${dup:-0} ))
     [ "${expected:-0}" -gt 0 ] || ARCHIVE_BAD=$((ARCHIVE_BAD + 1))
     [ "${rows:-0}" -eq "${expected:-0}" ] || ARCHIVE_BAD=$((ARCHIVE_BAD + 1))
   else
-    # without verdict.txt there is no archive at all, and no count may be considered as holding
+    # Missing verdict metadata cannot establish a successful observation.
     FIX_RESIDUAL=0; BUG_FAILS=0; CTRL_RESIDUAL=0; NOT_RETURNED=0
     ARCHIVE_BAD=1
+    RECORD_BAD=1
   fi
   echo "  ---"
   print_table
 
   local rc result
-  if [ "$BAD" -gt 0 ]; then
+  if [ "$BAD" -gt 0 ] || [ "$RECORD_BAD" -gt 0 ]; then
     result="ENV_ERROR"; rc=4
   elif [ "$ARCHIVE_BAD" -gt 0 ]; then
-    # with incomplete records (empty directories, missing rounds, duplicates) the other verdicts are meaningless
-    # and holding must not be reported
+    # Incomplete/duplicate records invalidate all outcome counts.
     result="ARCHIVE_INCOMPLETE"; rc=4
   elif [ "$NOT_RETURNED" -gt 0 ]; then
-    # some call never returned: the residue count is untrustworthy, this cannot count as holding
+    # Incomplete calls cannot establish post-return residue.
     result="INCOMPLETE"; rc=4
   elif [ "$FIX_RESIDUAL" -gt 0 ]; then
     result="FIXED_RESIDUAL"; rc=3
@@ -327,19 +345,19 @@ finish() {
   return "$rc"
 }
 
-# ---------------------------------------------------------------- main flow
+# ---------------------------------------------------------------- Main flow
 
 main() {
-  echo "############ grpc1424 real DialContext goroutine-leak observation  window=${WINDOW_MS}ms  rounds=$ROUNDS"
+  echo "############ grpc1424 real DialContext residual-goroutine observation  window=${WINDOW_MS}ms  rounds=$ROUNDS"
 
   if [ "$JUDGE_ONLY" = "1" ]; then
-    log "== judge only: no rerun, recomputing the summary from the archive in $OUT"
+    log "== Judge only: recompute the existing archive at $OUT"
     build_summary || return 4
     finish
     return $?
   fi
 
-  [ -x "$GOBIN" ] || { log "go not found: $GOBIN (set it with GO1424)"; return 4; }
+  xu_require_go "$GOBIN" "$XU_GO_GRPC_VERSION" || return 4
   mkdir -p "$OUT" "$RES" || return 4
 
   check_probe || return 4
@@ -347,7 +365,7 @@ main() {
   install_probe || return 4
   write_env
 
-  log "== 3/4 running the matrix"
+  log "== 3/4 Run the matrix"
   local mode n r
   for mode in $MODES_DUAL; do
     for n in $NS; do
@@ -368,24 +386,24 @@ main() {
   finish
 }
 
-# Create the directories first and check them for content: tee creates summary.txt before main even starts,
-# so whether an archive already exists must be decided before the pipe is opened.
-mkdir -p "$OUT" "$RES" || { echo "cannot create output directory: $OUT"; exit 4; }
+# Check for an existing archive before tee creates summary.txt.
+# Otherwise tee itself would make a fresh output directory appear nonempty.
+mkdir -p "$OUT" "$RES" || { echo "Cannot create output directory: $OUT"; exit 4; }
 
-# judge-only mode: recompute from the existing archive, neither rerun nor overwrite the archived summary.txt
+# Judge-only recomputes acceptance without rerunning or replacing summary.txt.
 if [ "$JUDGE_ONLY" = "1" ]; then
   main
   exit $?
 fi
 
 if [ -n "$(ls -A "$OUT" 2>/dev/null)$(ls -A "$RES" 2>/dev/null)" ] && [ "${XU_OBS_FORCE:-0}" != "1" ]; then
-  echo "output directory already has content: $OUT"
-  echo "to really rerun, add XU_OBS_FORCE=1 (only this experiment's subdirectories are cleared, logs/xu/1229 is untouched)"
+  echo "Output directory is not empty: $OUT"
+  echo "To rerun, set XU_OBS_FORCE=1 (clears only this experiment, not logs/xu/1229)"
   exit 4
 fi
 if [ "${XU_OBS_FORCE:-0}" = "1" ]; then
   rm -rf "${OUT:?}"/* "${RES:?}"/*
-  echo "cleared this experiment's directories (XU_OBS_FORCE=1)"
+  echo "Cleared this experiment output (XU_OBS_FORCE=1)"
 fi
 
 main 2>&1 | tee "$OUT/summary.txt"
@@ -393,7 +411,7 @@ rcs=("${PIPESTATUS[@]}")
 rc=${rcs[0]}
 tee_rc=${rcs[1]:-0}
 if [ "$tee_rc" -ne 0 ]; then
-  echo "failed to write $OUT/summary.txt, this record is incomplete (main exit code $rc)" >&2
+  echo "Cannot write $OUT/summary.txt; incomplete record (main exit $rc)" >&2
   exit 4
 fi
 exit "$rc"

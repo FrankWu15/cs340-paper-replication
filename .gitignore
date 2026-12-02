@@ -123,3 +123,7 @@ bin/
 # Consistency report written by `run.sh parse`; it embeds the artifact's local
 # path and a timestamp, so it is never byte-identical between machines.
 data/p0_artifact_checks.md
+
+# Semliii's local toolchains and isolated reruns; archived evidence stays tracked.
+.xu-tools/
+.xu-work/

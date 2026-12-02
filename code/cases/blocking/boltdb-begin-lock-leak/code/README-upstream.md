@@ -46,8 +46,8 @@ The fix moves `metalock` to the front and adds the unlock in the error branch:
 ## Reproduction Method
 
 ```bash
-bash run.sh 03 buggy    # expected: the second Begin hangs, the runtime declares deadlock
-bash run.sh 03 fixed    # expected: both Begin calls return ErrDatabaseNotOpen normally
+bash code/harness/xu_boltdb_run.sh 03 buggy    # expected: the second Begin hangs, the runtime declares deadlock
+bash code/harness/xu_boltdb_run.sh 03 fixed    # expected: both Begin calls return ErrDatabaseNotOpen normally
 ```
 
 Note: **the non `-race` build must be used**. A `-race` runtime carries background threads, so Go's "all goroutines are
@@ -87,7 +87,7 @@ The fix message says "Fix deadlock on remmap", i.e. a deadlock when the DB grows
 transaction kept writing 256 KB to push the DB past the mmap threshold):
 
 ```bash
-bash run.sh 03 buggy -mode remap -secs 20
+bash code/harness/xu_boltdb_run.sh 03 buggy -mode remap -secs 20
 ```
 
 Neither 8 seconds nor 800+ writes hung (`../logs/b3_buggy_remap.log`). Reading the code confirms it: in this snapshot
@@ -97,3 +97,17 @@ tx holds mmaplock while waiting for metalock" cannot form.
 
 That is: the same fix commit covers several problems, and the one deterministically triggerable on this snapshot is the
 **missing unlock in the error branch**.
+
+## Semliii's personal deployment and validation
+
+From the repository root, install the exact personal Go 1.6.4/1.22.9 toolchains
+without changing the existing VM setup or the other members' toolchains:
+
+```bash
+bash scripts/00_provision_linux.sh --personal
+bash scripts/xu_run.sh boltdb
+```
+
+Reruns write to `.xu-work/`; existing evidence remains preserved. See the
+[personal replication guide](../../../../../docs/SEMLIII-README.md) for prerequisites, environment pins,
+expected results, timing, sources and the complete file-level change inventory.
