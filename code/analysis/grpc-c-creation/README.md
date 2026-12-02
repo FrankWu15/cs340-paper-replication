@@ -1,54 +1,63 @@
-# gRPC-C 线程创建点（论文 Table 2 第七行）
+# gRPC-C Thread Creation Sites (paper Table 2, row 7)
 
-论文 §3.1：gRPC-C 是 C/C++ 实现，140K 行，**只有 5 个线程创建点、0.03 个/KLOC**，与 gRPC-Go 的 44 个创建点形成对照。
+Paper §3.1: gRPC-C is a C/C++ implementation with 140K lines and **only 5 thread creation sites, 0.03 per KLOC**,
+contrasting with gRPC-Go's 44 creation sites.
 
-## 1. 源码来源
+## 1. Source Provenance
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 仓库 | `grpc/grpc`（经 gitee 镜像 `mirrors/grpc` 取得，GitHub 直连被代理拦截） |
-| 版本 | `v1.10.0`，commit `474c595`，2018-03-01 |
-| 时点依据 | 论文分析期为 2018 年上半年；v1.10.0 是当时最近的正式版，与 gRPC-Go 侧用的 `f6692351`（2018-05-21）同代 |
-| 体积 | 79 MB，8,775 文件 |
+| Repository | `grpc/grpc` (obtained through the gitee mirror `mirrors/grpc`; direct GitHub access was blocked by the proxy) |
+| Version | `v1.10.0`, commit `474c595`, 2018-03-01 |
+| Basis for the point in time | the paper's analysis period is the first half of 2018; v1.10.0 was the nearest stable release, contemporary with `f6692351` (2018-05-21) used for gRPC-Go |
+| Size | 79 MB, 8,775 files |
 
-`third_party/` 子模块为空（boringssl/protobuf/zlib/cares 均未拉取），不影响本项统计——创建点全在 `src/` 与 `include/`，不依赖子模块。
+The `third_party/` submodule is empty (boringssl/protobuf/zlib/cares were never fetched), which does not affect this
+count — all creation sites are in `src/` and `include/`, independent of submodules.
 
-## 2. 三种口径
+## 2. Three Conventions
 
-论文只给了一个数（5），没给统计规则。下面三种口径全部列出，不挑对自己有利的那个。
+The paper gives one number (5) and no counting rule. All three conventions are listed below; the one flattering to us
+is not cherry-picked.
 
-| 口径 | 数量 | 明细 |
+| Convention | Count | Detail |
 |---|---|---|
-| **A. 物理线程创建 API** | **4** | `thd_posix.cc:97` pthread_create、`thd_windows.cc:88` CreateThread、`thread_manager.cc:34` std::thread、`dynamic_thread_pool.cc:30` new std::thread |
-| **B. Linux 核心路径**（物理实现 + 逻辑启动点） | **5** | A 去掉 Windows 实现，加 `timer_manager.cc:97`（全局 timer 线程）与 `executor.cc:107`（executor 线程池） |
-| **C. 全部 `gpr_thd_new` 调用点** | **6 处文件** | B 再加 `executor.cc:267`（扩容）、`ev_poll_posix.cc:1375`（poller）、`basic_timers.cc:206`（profiling） |
+| **A. Physical thread-creation APIs** | **4** | `thd_posix.cc:97` pthread_create, `thd_windows.cc:88` CreateThread, `thread_manager.cc:34` std::thread, `dynamic_thread_pool.cc:30` new std::thread |
+| **B. Linux core path** (physical implementations + logical start points) | **5** | A minus the Windows implementation, plus `timer_manager.cc:97` (global timer thread) and `executor.cc:107` (executor thread pool) |
+| **C. All `gpr_thd_new` call sites** | **6 files** | B plus `executor.cc:267` (growth), `ev_poll_posix.cc:1375` (poller), `basic_timers.cc:206` (profiling) |
 
-口径 B 与论文的 5 完全一致。它也是语义上最合理的读法：gRPC-C 起线程的地方确实只有这五类——POSIX 底层实现、CQ 线程池、server 默认线程池、全局 timer、executor 池。Windows 实现与被裁掉的 profiling/扩容路径不计入 Linux 产品运行路径。
+Convention B coincides exactly with the paper's 5. It is also the most sensible reading semantically: gRPC-C really
+does start threads in only these five classes — the POSIX low-level implementation, the CQ thread pool, the server's
+default thread pool, the global timer, and the executor pool. The Windows implementation and the truncated
+profiling/growth paths are not part of the Linux production run path.
 
-## 3. 与论文对照
+## 3. Comparison with the Paper
 
-| 项 | 论文 | 本文（口径 B） | 偏差 |
+| Item | Paper | This work (convention B) | Deviation |
 |---|---|---|---|
-| 创建点总数 | 5 | 5 | 0% |
-| 代码行数 | 140K | 147.1K（`src/` 130,598 + `include/` 17,475） | +5.1% |
-| 每 KLOC 创建点 | 0.03 | 0.034 | 落在同一位小数 |
+| Total creation sites | 5 | 5 | 0% |
+| Lines of code | 140K | 147.1K (`src/` 130,598 + `include/` 17,475) | +5.1% |
+| Creation sites per KLOC | 0.03 | 0.034 | same first decimal |
 
-按口径 A（4 个）则为 −20%，per KLOC 0.027，四舍五入仍是 0.03。
+Under convention A (4 sites) it would be −20%, per KLOC 0.027, which still rounds to 0.03.
 
-## 4. 为什么 gRPC-C 这么少
+## 4. Why gRPC-C Has So Few
 
-不是代码写得少，是**线程模型不同**：
+Not because less code is written, but because the **thread models differ**:
 
-- gRPC-C 是**线程池 + 事件循环**：5 个创建点里，3 个（thread_manager、dynamic_thread_pool、executor）都是"建一个池，池里复用"；poller 与 timer 各一个常驻线程。
-- 每来一个 RPC，C 版**不新建线程**，从池里取一个干活，干完还回去。
-- gRPC-Go 相反：每个 stream 起 reader/writer 两个 goroutine，每连接、每 RPC 都有自己的 goroutine（见 Table 3 实测：1000 并发 → 1019 个 goroutine）。
+- gRPC-C is **thread pool + event loop**: of the 5 creation sites, 3 (thread_manager, dynamic_thread_pool, executor) are "build one pool and reuse it"; the poller and timer each have one resident thread.
+- For every incoming RPC, the C version **does not create a thread**; it takes one from the pool, uses it, and returns it.
+- gRPC-Go is the opposite: each stream starts a reader and a writer goroutine, and every connection and every RPC has its own goroutines (see Table 3 measurement: 1000 concurrency → 1019 goroutines).
 
-这正是论文 Observation 1 的另一半证据：**"goroutines are shorter but created more frequently"**——Go 侧 44 个创建点、运行时每秒数千次创建；C 侧 5 个创建点、线程数恒定。
+This is exactly the other half of the paper's Observation 1: **"goroutines are shorter but created more frequently"** —
+44 creation sites on the Go side with thousands of creations per second at runtime; 5 creation sites on the C side
+with a constant thread count.
 
-## 5. 复现
+## 5. Reproduction
 
 ```bash
-bash count_c_sites.sh /path/to/grpc        # 需要 v1.10.0 源码树
+bash count_c_sites.sh /path/to/grpc        # needs the v1.10.0 source tree
 ```
 
-输出三段：物理 API 位置、`gpr_thd_new` 调用点、LOC 分解。原始输出见 `results/raw.txt`，逐点清单见 `data/grpc_c_creation_sites.csv`。
+It prints three sections: physical API locations, `gpr_thd_new` call sites, and the LOC breakdown. Raw output is in
+`results/raw.txt`, and the site-by-site list in `data/grpc_c_creation_sites.csv`.

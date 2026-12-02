@@ -1,43 +1,44 @@
-# harness —— 复现驱动脚本
+# harness — reproduction driver scripts
 
-所有脚本都假设仓库在 `$GOPATH/src` 下（2018 年前的代码没有 go.mod）。Go 版本按被测项目选，
-`p4_*.sh` 默认钉 `GOROOT=/usr/local/go1.10.8`。
+All scripts assume the repository sits under `$GOPATH/src` (pre-2018 code has no go.mod). The Go version is chosen
+per project under test; `p4_*.sh` pins `GOROOT=/usr/local/go1.10.8` by default.
 
-## 通用复现驱动
+## Generic Reproduction Drivers
 
-| 脚本 | 用途 | 用法 |
+| Script | Purpose | Usage |
 |---|---|---|
-| `p4_case.sh` | **A 档**：用补丁自带的官方测试判 buggy/fixed | `p4_case.sh <repo> <fix_sha> <test_regex> <pkg> [iters=3] [timeout=30]` |
-| `p4_probe.sh` | **B 档**：注入自写探针，两侧只换被测源码；支持 `-race` | `p4_probe.sh <repo> <fix_sha> <pkg> <test_regex> <probe_dir> [iters] [timeout] [race\|norace]` |
-| `p4_deps.sh` | 把 2018 年前后的依赖（x/net、protobuf、glog 等）拉进 GOPATH | `p4_deps.sh` |
-| `p4_grpc_logs.sh` | 批量跑四条 grpc 官方测试并归档日志 | `p4_grpc_logs.sh` |
+| `p4_case.sh` | **Tier A**: judge buggy/fixed with the official test that comes with the patch | `p4_case.sh <repo> <fix_sha> <test_regex> <pkg> [iters=3] [timeout=30]` |
+| `p4_probe.sh` | **Tier B**: inject a self-written probe, swapping only the source under test on each side; supports `-race` | `p4_probe.sh <repo> <fix_sha> <pkg> <test_regex> <probe_dir> [iters] [timeout] [race\|norace]` |
+| `p4_deps.sh` | pulls circa-2018 dependencies (x/net, protobuf, glog, etc.) into GOPATH | `p4_deps.sh` |
+| `p4_grpc_logs.sh` | runs four official grpc tests in a batch and archives the logs | `p4_grpc_logs.sh` |
 
-`p4_case.sh` 的关键行为：buggy 侧 checkout `fix^` 后**只应用补丁里 `*_test.go` 的部分**，
-非测试代码保持 buggy —— 否则测的就是修复版了。
+`p4_case.sh`'s key behaviour: after checking out `fix^` on the buggy side it **applies only the `*_test.go` part of the
+patch**, leaving non-test code buggy — otherwise what is being tested is the fixed version.
 
-两个环境变量：
+Two environment variables:
 
 ```bash
-# 测试包自己的 flag 必须放在 -args 之后
+# the test package's own flags must come after -args
 P4_EXTRA_ARGS="-args -only_env=tcp-clear" bash p4_case.sh ...
-# 把「RPC 卡到测试自身 deadline」也算命中（grpc#1850 用）
+# also count "the RPC hitting the test's own deadline" as a hit (used by grpc#1850)
 P4_DEADLINE_HIT=1 bash p4_case.sh ...
 ```
 
-判定口径（五态）：`PASS` / `FAIL` / `TIMEOUT` / `NOTRUN` / `ERROR`，另加 `DEADLINE`（需显式开启）。
-`NOTRUN` 专指 `-run` 正则没匹配到任何测试却仍输出 `ok` 的情况——**不能当作通过**，
-grpc#1687 第一次跑就栽在这上面（包目录填成了 `test`，实际在 `transport`）。
+Verdict vocabulary (five states): `PASS` / `FAIL` / `TIMEOUT` / `NOTRUN` / `ERROR`, plus `DEADLINE` (must be
+explicitly enabled). `NOTRUN` specifically means the `-run` regex matched no test yet `ok` was still printed — **this
+must not be treated as a pass**; grpc#1687's first run failed exactly this way (the package directory was given as
+`test` when it is actually in `transport`).
 
-## 单条 bug 专用
+## Per-bug Specialised Scripts
 
-| 脚本 | 用途 |
+| Script | Purpose |
 |---|---|
-| `08_repro_boltdb.sh` | boltdb 两条（`#341`、`7fb06fee`）的探针 + 10 轮统计 |
-| `00_setup_repos.sh` / `00_pin_exact.sh` | 拉 6 个上游仓库并钉到论文 commit |
-| `xu_boltdb_setup.sh` / `xu_boltdb_run.sh` | 许汝轩那套 boltdb 复现（Go 1.6.4，两个 bug 共用） |
-| `run.sh` / `Makefile` | 上层封装：`make check-pins`、批量跑等 |
+| `08_repro_boltdb.sh` | probes + 10-round statistics for the two boltdb cases (`#341`, `7fb06fee`) |
+| `00_setup_repos.sh` / `00_pin_exact.sh` | fetch the 6 upstream repositories and pin them to the paper's commits |
+| `xu_boltdb_setup.sh` / `xu_boltdb_run.sh` | Xu Ruxuan's boltdb reproduction (Go 1.6.4, shared by both bugs) |
+| `run.sh` / `Makefile` | top-level wrapper: `make check-pins`, batch runs, etc. |
 
-## 环境模板
+## Environment Template
 
-`local.env` 是路径覆盖模板（`REPO_ROOT`、`GO_MODERN`/`GO_LEGACY` 等），
-`_paths.sh` 会在环境变量之后读它。默认值不填也能跑，只要仓库在 `$GOPATH/src` 下。
+`local.env` is the path-override template (`REPO_ROOT`, `GO_MODERN`/`GO_LEGACY`, etc.), read by `_paths.sh` after
+environment variables. The defaults work unfilled, as long as the repositories are under `$GOPATH/src`.

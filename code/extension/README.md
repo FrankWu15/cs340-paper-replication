@@ -1,6 +1,6 @@
 # Ext-v2 · Does parallelism change whether a bug reproduces — and whether the tool catches it?
 
-> Owner: 吴德诚 / 1240012684 · 2026-11-22 · single-factor controlled experiment · three measurements
+> Owner: Wu Decheng / 1240012684 · 2026-11-22 · single-factor controlled experiment · three measurements
 > Linux (WSL2, 12 logical cores, Go 1.26.8) · 980 runs · ~20 min
 >
 > **The five bug sources are read from `code/cases/{blocking,non-blocking}/` — this directory carries no

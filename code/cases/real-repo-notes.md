@@ -1,69 +1,59 @@
-# 真实源码复现：环境与方法（补充 7 条）
+# Real-source Reproduction: Environment and Method (7 supplementary cases)
 
-这份笔记写给 `blocking/moby-8909`、`blocking/moby-256`、`blocking/moby-27782` 三条——
-它们是补充复现里唯一尝试过「直接跑上游源码」的。其余四条（`moby-28682`、`kubernetes-30872`、
-`kubernetes-36377`、`cockroachdb-17112`）停在 minimal 形态，原因见本文第五节。
+These notes are for `blocking/moby-8909`, `blocking/moby-256` and `blocking/moby-27782` — the only cases among the
+supplementary reproductions that attempted "running upstream source directly". The other four (`moby-28682`,
+`kubernetes-30872`, `kubernetes-36377`, `cockroachdb-17112`) stayed in minimal form; the reasons are in section 5.
 
-判定口径与仓库其它 case 一致：改的是「用谁的代码」，不是「怎么判定」。
+The verdict criteria match the repository's other cases: what changed is "whose code is used", not "how it is judged".
 
-| case | 形态 | 结果 |
+| case | Form | Result |
 |---|---|---|
-| `blocking/moby-8909` | **real-repo**：`Daemon.Containers()` 原生执行 | 3/3 DEADLOCK vs 3/3 OK |
-| `blocking/moby-256` | **real-repo**：上游 `archive.go` 原文件单独编译 | 3/3 DEADLOCK vs 3/3 OK |
-| `blocking/moby-27782` | 尝试 real-repo，**结论不成立**（环境干扰） | 两侧都可能挂，不计入 |
-| `non-blocking/moby-28682` | minimal | 需要跑着的 containerd |
-| `blocking/kubernetes-30872` | minimal | 包能编译，但触发依赖活的联邦控制面 |
-| `non-blocking/kubernetes-36377` | minimal | 需要 client-go 的 store 装配 |
-| `non-blocking/cockroachdb-17112` | minimal | crdb 要 cgo + RocksDB，编不动 |
+| `blocking/moby-8909` | **real-repo**: `Daemon.Containers()` executed natively | 3/3 DEADLOCK vs 3/3 OK |
+| `blocking/moby-256` | **real-repo**: upstream `archive.go` compiled by itself | 3/3 DEADLOCK vs 3/3 OK |
+| `blocking/moby-27782` | real-repo attempted, **conclusion does not hold** (environment interference) | either side can hang; not counted |
+| `non-blocking/moby-28682` | minimal | needs a running containerd |
+| `blocking/kubernetes-30872` | minimal | the package compiles, but triggering needs a live federation control plane |
+| `non-blocking/kubernetes-36377` | minimal | needs client-go's store wiring |
+| `non-blocking/cockroachdb-17112` | minimal | crdb needs cgo + RocksDB; it will not build |
 
-## 一、环境
+## 1. Environment
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 机器 | VMware 虚拟机 `ubuntu1804-p4`，`li@192.168.47.128`（NAT） |
-| 系统 | Ubuntu 18.04.6，内核 4.15.0-213，4 vCPU / 7 GB / 57 GB 可用 |
-| 工具链 | Go 1.5.4（docker 1.3 时代）、Go 1.7.6（2016 年 dockerd） |
-| 依赖 | `libdevmapper-dev`、`libsqlite3-dev`、`btrfs-tools`、gcc 7.5 |
+| Machine | VMware VM `ubuntu1804-p4`, `li@192.168.47.128` (NAT) |
+| OS | Ubuntu 18.04.6, kernel 4.15.0-213, 4 vCPU / 7 GB / 57 GB available |
+| Toolchains | Go 1.5.4 (docker 1.3 era), Go 1.7.6 (2016 dockerd) |
+| Dependencies | `libdevmapper-dev`, `libsqlite3-dev`, `btrfs-tools`, gcc 7.5 |
 
-`run_real.sh` 里的 `/home/li/...` 是这台虚拟机的路径，换机器要改。三个坑都是踩出来的：
+The `/home/li/...` paths in `run_real.sh` are this VM's paths and must change on another machine. All three traps were
+learned the hard way:
 
-1. **GitHub 直连被掐**。`git ls-remote` 偶尔能过，`git fetch` 稳定报
-   `gnutls_handshake() failed`。改用 gitee 镜像按 SHA 浅拉：
-   `git fetch --depth=1 https://gitee.com/mirrors/docker <sha>`，6 MB 就够。
-   需要父提交时用 `--depth=2`——`--depth=1` 会把该提交标成 shallow，
-   `git rev-parse <sha>^` 直接报 `unknown revision`。
+1. **Direct GitHub access is cut off.** `git ls-remote` occasionally gets through, but `git fetch` reliably reports `gnutls_handshake() failed`. Use a gitee mirror with a shallow fetch by SHA: `git fetch --depth=1 https://gitee.com/mirrors/docker <sha>`, 6 MB is enough. When the parent commit is needed use `--depth=2` — `--depth=1` marks that commit as shallow and `git rev-parse <sha>^` reports `unknown revision`.
 
-2. **Go 1.4/1.5 时代的代码 + GCC 默认 PIE**。`ld: -r and -pie may not be used together`。
-   `CC="gcc -no-pie"` 不管用（Go 1.5 按单命令处理），要写一个包装脚本再
-   `CC=/home/li/bin/gcc-nopie`。
+2. **Go 1.4/1.5-era code vs GCC's default PIE.** `ld: -r and -pie may not be used together`. `CC="gcc -no-pie"` does not help (Go 1.5 treats it as a single command); write a wrapper script and set `CC=/home/li/bin/gcc-nopie`.
 
-3. **docker 1.3 是 `vendor/src` 布局**，不是 Go 1.6+ 的 `vendor/`。
-   `GOPATH=<repo>/vendor:<repo 的父目录>`；再配
-   `-tags "exclude_graphdriver_btrfs exclude_graphdriver_devicemapper"`
-   跳过两个跟新头文件不兼容的旧 cgo 驱动（`btrfs_ioctl_vol_args_v2`、
-   `struct_dm_deps` 字段名变了）。
+3. **docker 1.3 uses the `vendor/src` layout**, not Go 1.6+'s `vendor/`. `GOPATH=<repo>/vendor:<repo's parent>`; plus `-tags "exclude_graphdriver_btrfs exclude_graphdriver_devicemapper"` to skip two old cgo drivers incompatible with new headers (`btrfs_ioctl_vol_args_v2`, and the changed field names in `struct_dm_deps`).
 
-编译验证：`go build ./daemon` 5 秒出 2.1 MB 归档，说明整套 daemon 在这个工具链下是通的。
+Build verification: `go build ./daemon` produces a 2.1 MB archive in 5 seconds, showing the whole daemon is buildable
+under this toolchain.
 
-## 二、moby-8909 —— 真实 `Daemon.Containers()`
+## 2. moby-8909 — the real `Daemon.Containers()`
 
-- buggy：`4d4a7b81`（修复提交 `03ea2166` 的父提交），fixed：`03ea2166`
-- 驱动：`blocking/moby-8909/zz_repro_exited_test.go`，写在 `package daemon` 里，
-  用真实的 `contStore`、真实 sqlite `graphdb`、真实 `filters.FromParam` 拼出一个 `Daemon`，
-  然后**直接调 `d.Containers(job)`**，`daemon/list.go` 一行未改。
+- buggy: `4d4a7b81` (parent of fix `03ea2166`), fixed: `03ea2166`
+- driver: `blocking/moby-8909/zz_repro_exited_test.go`, written inside `package daemon`, assembling a `Daemon` from the real `contStore`, the real sqlite `graphdb` and the real `filters.FromParam`, then **calling `d.Containers(job)` directly**, with `daemon/list.go` unchanged by a single line.
 
 ```bash
-bash blocking/moby-8909/run_real.sh        # 两侧各 3 轮
+bash blocking/moby-8909/run_real.sh        # 3 rounds on each side
 ```
 
-结果（`blocking/moby-8909/logs/real/`）：
+Result (`blocking/moby-8909/logs/real/`):
 
 ```
 buggy run1-3: VERDICT: DEADLOCK  Daemon.Containers() did not return within 5s
 fixed run1-3: VERDICT: OK (returned)
 ```
 
-buggy 侧超时的真实栈（`logs/real/buggy_run1.log`）：
+The real stack from the buggy side's timeout (`logs/real/buggy_run1.log`):
 
 ```
 sync.(*Mutex).Lock(...)
@@ -72,20 +62,19 @@ sync.(*Mutex).Lock(...)
   daemon.(*Daemon).Containers(...)        daemon/list.go:152
 ```
 
-即 `writeCont` 先拿 `container.Lock()`（`list.go:71`，锁的是内嵌 `*State` 的 `sync.Mutex`），
-接着 exited 过滤器调 `container.GetExitCode()`，而 `(*State).GetExitCode` 内部再 `s.Lock()`。
-`sync.Mutex` 不可重入，自锁。修复提交只把这一行改成读字段 `container.ExitCode`。
+That is, `writeCont` first takes `container.Lock()` (`list.go:71`, which locks the embedded `*State`'s `sync.Mutex`),
+then the exited filter calls `container.GetExitCode()`, and `(*State).GetExitCode` locks `s.Lock()` again inside.
+`sync.Mutex` is not reentrant, so it self-locks. The fix commit changes only that one line to read the field
+`container.ExitCode`.
 
-这是补充 7 条里唯一一条**上游函数本体被原样执行**的死锁，证据强度与 `etcd-*` 三条同级。
+This is the only deadlock among the 7 supplementary cases where **the upstream function body is executed as-is**, with
+evidence strength on par with the three `etcd-*` cases.
 
-## 三、moby-256 —— 真实 `CmdStream`
+## 3. moby-256 — the real `CmdStream`
 
-- buggy：`1d6929c8`（修复提交 `58befe30` 的父提交），fixed：`58befe30`
-- 2013 年的 `archive.go` 在仓库根、`package docker`，但 `CmdStream` 只依赖四个标准库包，
-  所以可以**原文件单独编译**：`go test archive.go zz_repro_cmdstream_test.go`。
-  文件是从 `git show <sha>:archive.go` 直接导出的，逐字节相同，没有改一行。
-- 子进程：`sh -c 'head -c 1048576 /dev/zero 1>&2; echo done'`，
-  先写满 64 KiB 的 stderr 管道再写 stdout。
+- buggy: `1d6929c8` (parent of fix `58befe30`), fixed: `58befe30`
+- the 2013 `archive.go` sits at the repository root in `package docker`, but `CmdStream` depends only on four standard-library packages, so it can be **compiled as a standalone file**: `go test archive.go zz_repro_cmdstream_test.go`. The file was exported directly with `git show <sha>:archive.go`, byte-identical, not one line changed.
+- child process: `sh -c 'head -c 1048576 /dev/zero 1>&2; echo done'`, filling the 64 KiB stderr pipe before writing to stdout.
 
 ```bash
 bash blocking/moby-256/run_real.sh
@@ -96,34 +85,34 @@ buggy run1-3: VERDICT: DEADLOCK  CmdStream reader did not finish within 5s
 fixed run1-3: VERDICT: OK (5 bytes, err=<nil>)
 ```
 
-顺带一个细节：buggy 那版的注释里就写着
+One incidental detail: the buggy version's own comment contains
 `// FIXME: can this block if stderr outputs more than the size of StderrPipe()'s buffer?`
-——上游自己标了疑点，四年后才被这个 commit 修掉。
+— upstream flagged the suspicion itself, and it was fixed by this commit four years later.
 
-## 四、moby-27782 —— 试了，但结论不成立
+## 4. moby-27782 — Attempted, But the Conclusion Does Not Hold
 
-- buggy：`6314bec`，fixed：`a69a59ff`
-- 驱动：`blocking/moby-27782/zz_repro_followlogs_test.go`，用真实 `JSONFileLogger`
-  写 8000 条记录、`ReadLogs{Follow:true}` 跟随、读一条后 `Close()`。
+- buggy: `6314bec`, fixed: `a69a59ff`
+- driver: `blocking/moby-27782/zz_repro_followlogs_test.go`, using the real `JSONFileLogger` to write 8000 records, `ReadLogs{Follow:true}` to follow, and `Close()` after reading one.
 
-三次跑下来结果互相矛盾：先 1 次 buggy 挂 / fixed 通，再跑到 buggy 3/3 通、fixed 1/3 挂。
-抓栈看到卡点在 `gopkg.in/fsnotify.v1.(*Watcher).Remove` 的 `sync.Cond.Wait`，
-不在 `read.go:294` 的 `logWatcher.Msg <- msg`。
+Three runs gave contradictory results: first 1 buggy hang / fixed pass, then buggy 3/3 pass and fixed 1/3 hang. The
+stack shows the stall at `sync.Cond.Wait` in `gopkg.in/fsnotify.v1.(*Watcher).Remove`, not at the
+`logWatcher.Msg <- msg` on `read.go:294`.
 
-原因是 fsnotify v1 的 inotify 实现在这个内核上，`Remove` 会等事件协程，
-而这个协程正是被 `followLogs` 卡住的那条——两边谁先卡是调度决定的，
-和修不修无关。**因此这条的 real-repo 结论不可用**，仍以 minimal 版本为准，
-日志留在 `blocking/moby-27782/logs/real/` 作为「试过但环境不成立」的留档。
+The reason is that fsnotify v1's inotify implementation on this kernel has `Remove` waiting for the event goroutine,
+and that goroutine is exactly the one `followLogs` has stalled — which of the two stalls first is decided by
+scheduling and has nothing to do with the fix. **The real-repo conclusion for this case is therefore unusable**; the
+minimal version remains authoritative, and the logs stay in `blocking/moby-27782/logs/real/` as a record of "tried,
+but the environment does not hold up".
 
-换成 real-repo 那一栏时，这条**不计入**。
+It is **not counted** in the real-repo column.
 
-## 五、剩下四条为什么还是 minimal
+## 5. Why the Other Four Stay Minimal
 
-| bug | 卡点 |
+| Bug | Obstacle |
 |---|---|
-| `moby-28682` | `libcontainerd` 要连一个真在跑的 containerd，且要 grpc 会话；起 containerd 又是一层依赖 |
-| `kubernetes-30872` | `federation/pkg/federation-controller/util` 能编（31 秒），但 `ClustersSynced` 里 `HasSynced()` 的重入是由活着的联邦控制面、经 `NotifyClusterUpdate` 触发的；自己塞一个会回锁的 stub controller，等于又造了一遍 minimal，只是换了个包名 |
-| `kubernetes-36377` | 要在 `client-go` 的 `cache.Store` 上装 informer，再让 reconcile 改共享对象；装配量比 #30872 还大，同样要活的控制面 |
-| `cockroachdb-17112` | crdb 依赖 cgo + RocksDB，2017 年的构建脚本还要 `make` 拉一大堆 C++；编不动 |
+| `moby-28682` | `libcontainerd` needs a genuinely running containerd plus a grpc session; starting containerd is another layer of dependency |
+| `kubernetes-30872` | `federation/pkg/federation-controller/util` compiles (31 s), but the `HasSynced()` re-entry inside `ClustersSynced` is triggered by a live federation control plane through `NotifyClusterUpdate`; inserting a stub controller that re-locks would just be another minimal reproduction under a different package name |
+| `kubernetes-36377` | it needs an informer wired onto `client-go`'s `cache.Store` and then reconcile mutating the shared object; the wiring is even heavier than #30872 and likewise needs a live control plane |
+| `cockroachdb-17112` | crdb depends on cgo + RocksDB, and the 2017 build script needs `make` to pull in a pile of C++; it will not build |
 
-这四条在报告里如实写成「minimal 复现」，不算进 real-repo 那一栏。
+These four are stated honestly in the report as "minimal reproductions" and are not counted in the real-repo column.
