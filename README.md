@@ -22,7 +22,7 @@ non-blocking 分两类**（33 个目录、35 个 bug 点）。往哪个目录放
 | GitHub | 姓名 Name | 学号 Student ID |
 |---|---|---|
 | FrankWu15 | 吴德诚 Wu Decheng | 1240012684 |
-| DreamingZhu111 | 朱奕铭 Zhu Yiming | 1240012557 |
+| Dream1ng318 | 朱奕铭 Zhu Yiming | 1240012557 |
 | icecream1293 | 李振炜 Li Zhenwei | 1240012318 |
 | Semliii | 许汝轩 Xu Ruxuan | 1240011357 |
 
@@ -236,7 +236,7 @@ Chan×Changes = **1.63**，高于它报的 1.42 与 1.52。只有把「样本数
 
 ---
 
-## 5.5 环境部署步骤 / Setup
+## 5.1 环境部署步骤 / Setup
 
 > 以下命令按顺序执行，全部在仓库根目录下运行。Windows 请用 Git Bash 或 WSL，`make` 与 `.sh` 依赖 bash。
 
@@ -305,18 +305,13 @@ make case CASE=blocking/grpc-793        # 跑单条
 make goast && make static && make compare   # P2 静态统计与 Table 2/4 对照
 ```
 
-> ⚠️ 旧版 `code/harness/run.sh` 仍按旧布局写：它 `source repro/scripts/_paths.sh`、调用
-> `repro/scripts/*.py`，而 `repro/` 已被 `.gitignore` 屏蔽、脚本实际位于 `code/analysis/` 与
-> `code/harness/`。**新克隆的仓库直接执行 `bash code/harness/run.sh help` 会失败**——这是
-> 统一布局时漏改的地方，修法见仓库根 `run.sh`（修正版，直接覆盖同名文件）与根 `Makefile`。
-> 相关脚本还有两处旧路径需要同步改：`code/analysis/check_pins.py` 的锁文件应指向
-> `data/repo.lock.tsv`（当前写死为仓库根的 `repo.lock.tsv`，新克隆里不存在）；
-> `07_audit_bug_table.py` 的 `--data-dir/--report` 默认值仍是 `repro/data`、`repro/out`。
-> 具体改法见 `run.sh` 文件末尾的补丁清单。
+> 旧布局遗留的 `repro/` 路径已在 `run.sh` 与根 `Makefile` 中修掉（`check_pins.py` 的锁文件
+> 指向 `data/repo.lock.tsv`、`07_audit_bug_table.py` 的默认值改为仓库根）。若某脚本仍报
+> 找不到文件，说明该脚本未被 `run.sh` 调用，直接用 `make doctor` 打印各脚本 `--help` 核对。
 
 ---
 
-## 5.6 上游来源、初始 commit 与许可证 / Provenance & License
+## 5.2 上游来源、初始 commit 与许可证 / Provenance & License
 
 **论文与 artifact**
 
@@ -352,7 +347,7 @@ make goast && make static && make compare   # P2 静态统计与 Table 2/4 对�
 
 ---
 
-## 5.7 相对上游的改动清单 / Modified files vs upstream
+## 5.3 相对上游的改动清单 / Modified files vs upstream
 
 **约定**：`real-repo` = 上游函数本体原样执行，只新增驱动，不改被测源码；`minimal` = 按补丁还原调用序列，标准库重写成几十行，**不引入上游源码**；`未标注` = 早期案件，现有文档未记形态。
 
@@ -407,7 +402,7 @@ make goast && make static && make compare   # P2 静态统计与 Table 2/4 对�
 | `code/harness/p4_case.sh`、`p4_probe.sh`、`p4_deps.sh`、`p4_grpc_logs.sh` | A 档官方测试驱动 / B 档探针驱动 / 依赖拉取 / grpc 批量日志 |
 | `code/harness/00_setup_repos.sh`、`00_pin_exact.sh` | 6 仓克隆与 commit 钉死 |
 | `code/harness/08_repro_boltdb.sh`、`xu_boltdb_setup.sh`、`xu_boltdb_run.sh` | boltdb 两条的专用复现（Go 1.6.4） |
-| `code/harness/{Makefile, run.sh, local.env, _paths.sh, README.md}` | 上层封装与环境模板（`run.sh` 路径待修，见 5.5 末尾） |
+| `code/harness/{Makefile, run.sh, local.env, _paths.sh, README.md}` | 上层封装与环境模板（`run.sh` 已按新布局重写） |
 | `code/p5_run_one.sh` | P5 检测器评测的单条入口 |
 | `code/extension/` | 扩展实验：GOMAXPROCS 扫描对触发率 / 强度与 `-race` 检出率的影响（5 个 bug、980 次运行） |
 
