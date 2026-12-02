@@ -1,5 +1,5 @@
-// etcd#6278 驱动器：已存在 "testa" 时在 "test" 前缀上竞选
-// buggy 版本会等错 key，Campaign 直到 ctx 超时；fixed 版本立即成功。
+// etcd#6278 driver: campaign on the "test" prefix while "testa" already exists
+// The buggy version waits on the wrong key, so Campaign runs until the ctx times out; the fixed version succeeds at once.
 package main
 
 import (
@@ -22,7 +22,7 @@ func main() {
 	}
 	defer cli.Close()
 
-	// 放一个以 "test" 为前缀的既有 key —— bug 的触发条件
+	// place an existing key under the "test" prefix -- the trigger condition for the bug
 	if _, err := cli.Put(context.TODO(), "testa", "value"); err != nil {
 		fmt.Println("PUT_FAIL:", err)
 		return

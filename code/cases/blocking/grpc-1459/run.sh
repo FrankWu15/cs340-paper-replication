@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# grpc#1459 —— client keepalive 唤醒令牌未复位，持 t.mu 阻塞导致后续 RPC 死锁
-# 判定：buggy 第 3 次 RPC 起永久挂起（TIMEOUT），fixed 4 次全 PASS
+# grpc#1459 -- the client keepalive awaken token is never reset, so holding t.mu blocks and later RPCs deadlock
+# Verdict: buggy hangs forever from the 3rd RPC on (TIMEOUT), fixed passes all 4
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"

@@ -1,21 +1,22 @@
-// 探针：从真实 DialContext 路径观测 grpc#1424 的协程残留（个人实验，2026-11-19）
+// Probe: observe grpc#1424's leftover goroutines along the real DialContext path (personal experiment, 2026-11-19)
 //
-// 官方回归测试 TestClientLBWatcherWithClosedBalancer 直接调用 cc.lbWatcher(doneChan)，
-// 只验证「Notify 先关闭时 doneChan 是否被关闭」这一通知契约。本探针不碰内部函数：
-// 它只用公开 API 建立真实的 DialContext 调用，进入 balancer 分支后取消 context，
-// 再用 runtime.Stack 在进程内定位仍然停在 clientconn.go:409 `<-doneChan` 的匿名协程。
+// The official regression test TestClientLBWatcherWithClosedBalancer calls cc.lbWatcher(doneChan) directly and only
+// verifies the notification contract "is doneChan closed when Notify closes first". This probe does not touch internal
+// functions: it only uses public APIs to make a real DialContext call, cancel the context after the balancer branch is
+// entered, and then use runtime.Stack inside the process to locate the anonymous goroutine still parked on
+// clientconn.go:409 `<-doneChan`.
 //
-// 同一份文件原样复制到 buggy(39c8c386) 与 fixed(4e56696c) 两棵源码树，产品代码不改。
+// The same file is copied verbatim into the buggy (39c8c386) and fixed (4e56696c) source trees; product code is untouched.
 //
-// 环境变量：
-//   XU_SIDE       buggy | fixed（仅用于标注）
+// Environment variables:
+//   XU_SIDE       buggy | fixed (for labelling only)
 //   XU_MODE       cancel | deadline | noblock
-//   XU_N          本进程内顺序调用 DialContext 的次数
-//   XU_ROUND      轮次编号（仅用于标注）
-//   XU_OUT        输出目录，写 metrics.json 与 goroutine dump
-//   XU_WINDOW_MS  每次调用返回后的观察窗口，默认 200
-//   XU_HARD_MS    单次调用的硬超时，默认 5000
-//   XU_DEADLINE_MS  deadline 模式的 context 超时，默认 1500
+//   XU_N           number of sequential DialContext calls in this process
+//   XU_ROUND       round number (for labelling only)
+//   XU_OUT         output directory; writes metrics.json and goroutine dumps
+//   XU_WINDOW_MS   observation window after each call returns, default 200
+//   XU_HARD_MS     hard timeout for a single call, default 5000
+//   XU_DEADLINE_MS context timeout in deadline mode, default 1500
 package grpc_test
 
 import (
@@ -36,15 +37,15 @@ import (
 	"google.golang.org/grpc"
 )
 
-// targetLine 是两棵源码树里 <-doneChan 所在行；buggy 与 fixed 在该行之前完全相同，
-// 修复只改了 lbWatcher（613 行之后），因此两侧都是 clientconn.go:409。
+// targetLine is the line holding <-doneChan in both source trees; buggy and fixed are identical up to it,
+// since the fix only changed lbWatcher (after line 613), so both are clientconn.go:409.
 const targetLine = "clientconn.go:409"
 
 // ---------------------------------------------------------------- balancer
 
-// xuBal 是不发布任何地址的 balancer：Notify 返回非 nil 通道，Close 幂等地关闭它。
-// 关闭完全由连接生命周期驱动（DialContext 的 defer -> cc.Close -> balancer.Close），
-// 探针不直接改库内部状态。
+// xuBal is a balancer that publishes no addresses: Notify returns a non-nil channel and Close closes it idempotently.
+// Closing is driven entirely by the connection lifecycle (DialContext's defer -> cc.Close -> balancer.Close),
+// so the probe never edits library internals directly.
 type xuBal struct {
 	ch       chan []grpc.Address
 	notifyN  int32
@@ -85,8 +86,8 @@ func (b *xuBal) Get(ctx context.Context, opts grpc.BalancerGetOptions) (grpc.Add
 func (b *xuBal) Notify() <-chan []grpc.Address {
 	n := atomic.AddInt32(&b.notifyN, 1)
 	b.ev("balancer.Notify #%d", n)
-	// 第 1 次来自 DialContext 自身，第 2 次来自 lbWatcher 的 for range：
-	// 第 2 次发生即说明 lbWatcher 已经进入循环。
+	// call 1 comes from DialContext itself, call 2 from lbWatcher's for range:
+	// a second call means lbWatcher has entered its loop.
 	if n == 2 {
 		b.readyOne.Do(func() { close(b.ready) })
 	}
@@ -107,7 +108,7 @@ func (b *xuBal) eventsSnapshot() []string {
 	return append([]string(nil), b.events...)
 }
 
-// ---------------------------------------------------------------- 栈分析
+// ---------------------------------------------------------------- stack analysis
 
 type counts struct {
 	total     int
@@ -115,8 +116,8 @@ type counts struct {
 	lbWatcher int
 }
 
-// analyze 按空行切分 goroutine 块，只统计以 "goroutine " 开头的块，
-// 因此 "created by ..." 行不会把创建者误算成一个协程。
+// analyze splits the dump into goroutine blocks on blank lines and counts only blocks starting with "goroutine ",
+// so "created by ..." lines are never mistaken for a goroutine.
 func analyze(s string) counts {
 	var c counts
 	for _, blk := range strings.Split(s, "\n\n") {
@@ -125,8 +126,8 @@ func analyze(s string) counts {
 			continue
 		}
 		c.total++
-		// 不预设编译器的闭包编号：只要求是 DialContext 内的匿名函数，且栈帧落在
-		// clientconn.go:409（两侧源码该行都是 <-doneChan）。
+		// no assumption about the compiler's closure numbering: only require an anonymous function inside
+		// DialContext whose frame sits at clientconn.go:409 (that line is <-doneChan in both trees).
 		if strings.Contains(b, "google.golang.org/grpc.DialContext.func") && strings.Contains(b, targetLine) {
 			c.target++
 		}
@@ -151,12 +152,12 @@ func snapshot() counts { return analyze(stackAll()) }
 
 func writeDump(t *testing.T, path string) {
 	if err := os.WriteFile(path, []byte(stackAll()), 0o644); err != nil {
-		t.Logf("写 dump 失败 %s: %v", path, err)
+		t.Logf("failed to write dump %s: %v", path, err)
 	}
 }
 
-// waitTarget 轮询直到目标栈数量达到 want 或超时，返回最后观察到的数量。
-// 它只读状态，不改变被测程序的行为。
+// waitTarget polls until the target stack count reaches want or the timeout expires, returning the last observed count.
+// It only reads state and never changes the behaviour of the program under test.
 func waitTarget(want int, timeout time.Duration) int {
 	deadline := time.Now().Add(timeout)
 	last := -1
@@ -170,7 +171,7 @@ func waitTarget(want int, timeout time.Duration) int {
 	}
 }
 
-// ---------------------------------------------------------------- 结果结构
+// ---------------------------------------------------------------- result structures
 
 type xuCall struct {
 	Iter          int      `json:"iter"`
@@ -214,7 +215,7 @@ type xuMetrics struct {
 	FinishedAt      string   `json:"finished_at"`
 }
 
-// ---------------------------------------------------------------- 主流程
+// ---------------------------------------------------------------- main flow
 
 func TestXuDialContextLeak(t *testing.T) {
 	side := envStr("XU_SIDE", "unknown")
@@ -230,7 +231,7 @@ func TestXuDialContextLeak(t *testing.T) {
 		out = t.TempDir()
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
-		t.Fatalf("创建输出目录失败: %v", err)
+		t.Fatalf("failed to create output directory: %v", err)
 	}
 	win := time.Duration(winMS) * time.Millisecond
 	hard := time.Duration(hardMS) * time.Millisecond
@@ -248,8 +249,8 @@ func TestXuDialContextLeak(t *testing.T) {
 	m.GoroutinesBefore, m.TargetBefore, m.LbWatcherBefore = c0.total, c0.target, c0.lbWatcher
 	writeDump(t, filepath.Join(out, "dump_before.dump.txt"))
 
-	// dump 策略：每个调用都记录计数；完整栈只留前两次与最后一次，
-	// 避免 30 个进程 × N=10 时堆出几十 MB 重复栈。
+	// dump policy: counts are recorded for every call; full stacks are kept only for the first two and the last,
+	// so 30 processes x N=10 do not produce tens of MB of duplicate stacks.
 	dumpCall := func(i int) bool { return n <= 2 || i == 1 || i == n }
 
 	for i := 1; i <= n; i++ {
@@ -293,11 +294,11 @@ func TestXuDialContextLeak(t *testing.T) {
 		}
 
 		if mode == "noblock" {
-			// 非阻塞：DialContext 先返回，随后等 lbWatcher 进入循环再主动 Close。
+			// non-blocking: DialContext returns first, then wait for lbWatcher to enter its loop and Close explicitly.
 			r, ok := recv()
 			rec.ReturnMS = msSince(t0)
 			if !ok {
-				rec.Notes = append(rec.Notes, "DialContext 未在硬超时内返回")
+				rec.Notes = append(rec.Notes, "DialContext did not return within the hard timeout")
 			} else {
 				rec.Returned = true
 				rec.ElapsedMS = float64(r.d.Microseconds()) / 1000.0
@@ -307,7 +308,7 @@ func TestXuDialContextLeak(t *testing.T) {
 				}
 			}
 			if !waitReady(b.ready, hard) {
-				rec.Notes = append(rec.Notes, "lbWatcher 未进入 Notify 循环")
+				rec.Notes = append(rec.Notes, "lbWatcher did not enter the Notify loop")
 			}
 			rec.Trigger = "close-conn"
 			rec.TargetSeenMS = msSince(t0)
@@ -320,9 +321,10 @@ func TestXuDialContextLeak(t *testing.T) {
 				r.conn.Close()
 			}
 		} else {
-			// 阻塞模式：确认已经进入 balancer 分支且匿名协程停在 <-doneChan，再触发。
+			// blocking mode: confirm the balancer branch was entered and the anonymous goroutine is parked on
+			// <-doneChan, then trigger.
 			if !waitReady(b.ready, hard) {
-				rec.Notes = append(rec.Notes, "lbWatcher 未进入 Notify 循环，本次不计入目标路径")
+				rec.Notes = append(rec.Notes, "lbWatcher did not enter the Notify loop; this call is not counted on the target path")
 			}
 			rec.TargetBefore = waitTarget(i, 500*time.Millisecond)
 			rec.TargetSeenMS = msSince(t0)
@@ -346,16 +348,16 @@ func TestXuDialContextLeak(t *testing.T) {
 				if r.err != nil {
 					rec.Err = r.err.Error()
 				}
-				// 阻塞模式正常不应返回可用连接；若返回了就关掉，避免污染下一轮。
+				// blocking mode should not return a usable connection; close it if it does, to avoid contaminating the next round
 				if r.conn != nil {
 					r.conn.Close()
 				}
 			} else {
-				rec.Notes = append(rec.Notes, "DialContext 未在硬超时内返回")
+				rec.Notes = append(rec.Notes, "DialContext did not return within the hard timeout")
 			}
 		}
 
-		// 有上限的观察窗口：按 0 / 1/4 / 1/2 / 1 四个采样点记录目标栈数量。
+		// bounded observation window: record the target stack count at 0 / 1/4 / 1/2 / 1 of the window.
 		prev := time.Duration(0)
 		for _, p := range []time.Duration{0, win / 4, win / 2, win} {
 			time.Sleep(p - prev)
@@ -398,10 +400,10 @@ func TestXuDialContextLeak(t *testing.T) {
 
 	blob, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		t.Fatalf("序列化 metrics 失败: %v", err)
+		t.Fatalf("failed to serialise metrics: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(out, "metrics.json"), append(blob, '\n'), 0o644); err != nil {
-		t.Fatalf("写 metrics.json 失败: %v", err)
+		t.Fatalf("failed to write metrics.json: %v", err)
 	}
 }
 

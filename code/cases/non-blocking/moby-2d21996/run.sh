@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# moby#2d21996（论文 uid: Moby#16309）—— volumeStore 的 Count()/List() 未加锁读共享 map
+# moby#2d21996 (paper uid: Moby#16309) -- volumeStore's Count()/List() read a shared map without the lock
 #
-# 需要 -race，且需要 cgo/gcc：
-#   Linux / WSL2 直接可用；
-#   Windows 本机会报 0xc0000139（缺运行时 DLL），必须在 Linux 里跑。
+# Needs -race, and needs cgo/gcc:
+#   Linux / WSL2 works directly;
+#   a native Windows host reports 0xc0000139 (missing runtime DLL), so it must run under Linux.
 #
-# 用法: ./run.sh            （GO=/path/to/go ./run.sh 可指定工具链）
+# Usage: ./run.sh            (GO=/path/to/go ./run.sh selects the toolchain)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE" || exit 1
 GO="${GO:-go}"
 mkdir -p bin logs
 
-echo "### 构建 -race 版本"
-"$GO" build -race -o bin/race code/volume_race.go || { echo "BUILD_FAIL（本机无 cgo/gcc 时属预期）"; exit 1; }
+echo "### building the -race version"
+"$GO" build -race -o bin/race code/volume_race.go || { echo "BUILD_FAIL (expected when this host has no cgo/gcc)"; exit 1; }
 
 : > logs/verdict.txt
 for mode in count list; do
@@ -30,4 +30,4 @@ for mode in count list; do
 done
 
 echo
-echo "期望：before 侧 data_race>=1（list 还会附带 map_write>=1）；after 侧 data_race=0 且 completed=1"
+echo "expected: before side has data_race>=1 (list also brings map_write>=1); after side has data_race=0 and completed=1"

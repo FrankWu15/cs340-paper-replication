@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# p4_case.sh —— 单条 bug 的「buggy / fixed」对照复现
+# p4_case.sh -- buggy / fixed differential reproduction of a single bug
 #
-# 用法: p4_case.sh <repo_dir> <fix_sha> <test_regex> <pkg_subdir> [iters] [timeout_s]
-#   repo_dir   : 仓库绝对路径（需在 $GOPATH/src 下）
-#   fix_sha    : 修复提交（buggy 取它的第一父提交 ^1）
-#   test_regex : go test -run 的正则，用 ^Name$ 精确匹配
-#   pkg_subdir : 测试包相对仓库根的路径，根目录填 .
-#   iters      : 重复次数（默认 3，课程要求 ≥3 次）
-#   timeout_s  : 单次 go test 的 -timeout（默认 30）
+# Usage: p4_case.sh <repo_dir> <fix_sha> <test_regex> <pkg_subdir> [iters] [timeout_s]
+#   repo_dir   : absolute repository path (must live under $GOPATH/src)
+#   fix_sha    : the fixing commit (buggy side is its first parent ^1)
+#   test_regex : the regex for go test -run; use ^Name$ for an exact match
+#   pkg_subdir : the test package's path relative to the repository root; use . for the root
+#   iters      : repeat count (default 3, the course requires at least 3)
+#   timeout_s  : -timeout for a single go test run (default 30)
 #
-# 判定口径：输出含 "test timed out" → TIMEOUT（blocking 类 bug 的典型表现）；
-#           以 ok 开头 → PASS；以 FAIL 开头 → FAIL；其余 → ERROR（编译失败等）
+# Verdict rules: output contains "test timed out" -> TIMEOUT (typical for blocking bugs);
+#                starts with ok -> PASS; starts with FAIL -> FAIL; anything else -> ERROR (compile failure etc.)
 #
-# P4_DEADLINE_HIT=1 时，额外把输出里的 "DeadlineExceeded" 判为 DEADLINE（命中）。
-# 用于「测试自己给每条 RPC 设了 deadline」的场景（如 grpc#1850）：bug 的表现是
-# RPC 卡在写操作上直到 deadline 到期，输出是 FAIL + DeadlineExceeded，
-# 而不是测试整体超时。默认关闭，避免影响其它 case 的既有结论。
+# With P4_DEADLINE_HIT=1, "DeadlineExceeded" in the output is additionally classified as DEADLINE (hit).
+# For cases where the test sets a deadline on each RPC (e.g. grpc#1850): the bug shows up as the
+# RPC stuck in a write until the deadline expires, giving FAIL + DeadlineExceeded rather than an overall
+# test timeout. Off by default, to avoid disturbing the existing verdicts of other cases.
 #
-# P4_EXTRA_ARGS 传额外参数，追加在 go test 命令末尾（用于 -args -only_env=xxx
-# 这类测试包自己的 flag，必须放在最后）。例：
+# P4_EXTRA_ARGS passes extra arguments appended to the end of the go test command (for test-package
+# flags such as -args -only_env=xxx, which must come last). Example:
 #   P4_EXTRA_ARGS="-args -only_env=tcp-clear"
 #
-# 测试从修复提交里取：只应用补丁中 *_test.go 的部分，非测试代码保持 buggy。
+# Tests are taken from the fixing commit: only the *_test.go part of the patch is applied, non-test code stays buggy.
 
 set -u
 
@@ -35,8 +35,8 @@ EXTRA=${P4_EXTRA_ARGS:-}
 
 export GOPATH=$HOME/gopath
 export GO111MODULE=off
-# GOROOT 必须显式钉住：交互式 shell 里可能已设 GOROOT=/usr/local/go(1.27)，
-# 那样 go1.10.8 的二进制会用新版标准库，报 internal/goarch 之类的怪错。
+# GOROOT must be pinned explicitly: an interactive shell may already have GOROOT=/usr/local/go (1.27),
+# in which case the go1.10.8 binary uses the newer standard library and fails with odd errors such as internal/goarch.
 export GOROOT=/usr/local/go1.10.8
 export PATH=$GOROOT/bin:$PATH
 export GOCACHE=/tmp/gocache_p4
@@ -57,19 +57,19 @@ run_label() {   # $1=buggy|fixed
   git checkout -q -f --detach "$side" || { echo "  [$label] CHECKOUT_FAIL $side"; return 1; }
   git clean -qfd
 
-  # buggy 侧没有测试，从修复提交里补上（只取测试文件）
+  # the buggy side has no test, so take it from the fixing commit (test files only)
   if [ "$label" = "buggy" ]; then
     git diff "$FIX^1" "$FIX" -- '*_test.go' > /tmp/${TAG}_test.patch 2>/dev/null
     if [ -s /tmp/${TAG}_test.patch ]; then
       if git apply --check /tmp/${TAG}_test.patch 2>/dev/null; then
-        git apply /tmp/${TAG}_test.patch && echo "  [$label] 测试补丁已应用"
+        git apply /tmp/${TAG}_test.patch && echo "  [$label] test patch applied"
       elif git apply --3way /tmp/${TAG}_test.patch 2>/dev/null; then
-        echo "  [$label] 测试补丁已三方合并"
+        echo "  [$label] test patch three-way merged"
       else
-        echo "  [$label] PATCH_WARN 测试补丁无法应用"
+        echo "  [$label] PATCH_WARN test patch could not be applied"
       fi
     else
-      echo "  [$label] NO_TEST_PATCH 补丁未包含测试文件"
+      echo "  [$label] NO_TEST_PATCH the patch contains no test files"
     fi
   fi
 
@@ -77,7 +77,7 @@ run_label() {   # $1=buggy|fixed
   for i in $(seq 1 "$ITERS"); do
     out=$( cd "$REPO/$PKG" && timeout $((TMO * 3 + 90)) go test -vet=off -v -run "$REGEX" -count=1 -timeout "${TMO}s" $EXTRA 2>&1 )
     printf '%s\n' "$out" > "/tmp/${TAG}_${label}_iter${i}.log"
-    # 注意：go test 在 -run 没匹配到任何测试时仍输出 ok，必须靠 "no tests to run" 拦下
+    # NB: go test still prints ok when -run matches no test at all, so "no tests to run" must be caught first
     if printf '%s' "$out" | grep -q "no tests to run"; then verdict=NOTRUN; norun=$((norun+1))
     elif printf '%s' "$out" | grep -q "test timed out"; then verdict=TIMEOUT; tmo=$((tmo+1))
     elif [ "${P4_DEADLINE_HIT:-0}" = "1" ] && printf '%s' "$out" | grep -q "DeadlineExceeded"; then verdict=DEADLINE; dl=$((dl+1))
@@ -88,7 +88,7 @@ run_label() {   # $1=buggy|fixed
   done
 
   echo "  [$label] SUMMARY pass=$pass fail=$fail timeout=$tmo deadline=$dl notrun=$norun error=$err"
-  # 最后一次的输出另存一份便于看现场
+  # keep the last run's output separately, to inspect the scene
   cp "/tmp/${TAG}_${label}_iter${ITERS}.log" "/tmp/${TAG}_${label}_last.log"
 }
 

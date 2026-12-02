@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# boltdb#341 探针 C：Close 之后继续 Commit（真正会撞 munmap 的路径）
-# 依据：bolt 的 Put 写的是 tx 内部 node，只有 Commit 才落 mmap，
-#       所以"Close 与 Put 并发"（探针 B）不触雷；必须 Commit。
+# boltdb#341 probe C: keep calling Commit after Close (the path that really hits munmap)
+# Rationale: bolt's Put writes into the transaction's internal node, and only Commit touches the mmap, so
+#            "Close concurrent with Put" (probe B) does not trip the bug; Commit is required.
 set -u
 GOPATH="${REPRO_GOPATH:-$HOME/gopath}"
 GO110="${GO110:-/usr/local/go1.10.8/bin/go}"
@@ -54,7 +54,7 @@ func main() {
 	closed := make(chan struct{})
 	go func() {
 		time.Sleep(100 * time.Millisecond)
-		db.Close() // buggy: 不等事务；fixed: 阻塞到事务结束
+		db.Close() // buggy: does not wait for the transaction; fixed: blocks until the transaction ends
 		close(closed)
 	}()
 
@@ -85,7 +85,7 @@ run_side() {
   checkout "$rev"
   bin="$OUT/bin_C_${side}"
   if ! ( cd "$PC" && "$GO110" build -race -o "$bin" main.go ) > "$OUT/logs/build_C_${side}.log" 2>&1; then
-    echo "  BUILD FAILED — see logs/build_C_${side}.log"; head -5 "$OUT/logs/build_C_${side}.log"
+    echo "  BUILD FAILED - see logs/build_C_${side}.log"; head -5 "$OUT/logs/build_C_${side}.log"
     return
   fi
   i=0

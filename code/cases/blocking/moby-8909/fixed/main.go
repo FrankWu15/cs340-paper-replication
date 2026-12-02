@@ -1,6 +1,6 @@
-// docker#8909 修复版 —— 与 buggy 的唯一差别是直接读字段，不再调 GetExitCode()。
+// docker#8909, fixed version -- the only difference from buggy is reading the field directly instead of calling GetExitCode().
 //
-// 对应上游补丁 03ea2166：
+// Corresponds to upstream patch 03ea2166:
 //   -  if code == container.GetExitCode() {
 //   +  if code == container.ExitCode {
 package main
@@ -39,7 +39,7 @@ func (d *Daemon) List(exited []int) []string {
 		if !c.Running && len(exited) > 0 {
 			skip := true
 			for _, code := range exited {
-				if code == c.ExitCode { // 修复点：调用方已持锁，直接读字段
+				if code == c.ExitCode { // the fix: the caller already holds the lock, so read the field directly
 					skip = false
 					break
 				}
@@ -71,7 +71,7 @@ func main() {
 	case names := <-done:
 		fmt.Printf("VERDICT: OK\ncompleted: %v\n", names)
 	case <-time.After(3 * time.Second):
-		fmt.Println("DEADLOCK: Containers() 3s 未返回")
+		fmt.Println("DEADLOCK: Containers() did not return within 3s")
 		os.Exit(2)
 	}
 }

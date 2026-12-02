@@ -1,11 +1,11 @@
-// grpc#1667 探针 —— ccBalancerWrapper.subConns 这个 map 在读（watcher 的关闭分支 for-range）
-// 与写（NewSubConn / RemoveSubConn）之间没有任何同步。
+// grpc#1667 probe -- ccBalancerWrapper.subConns has no synchronisation between reads (the watcher's close branch
+// for-range) and writes (NewSubConn / RemoveSubConn).
 //
-// 触发方式：自定义 balancer 起若干条 goroutine 同时对同一张 map 增删 SubConn，
-// 主 goroutine 随后 cc.Close()，让 watcher 的关闭分支在遍历 map 时也被并发写入。
+// Trigger: a custom balancer starts several goroutines adding and removing SubConns on the same map at once, then the
+// main goroutine calls cc.Close() so the watcher's close branch iterates the map while it is still being written.
 //
-// 判定（-race）：WARNING: DATA RACE，或 fatal error: concurrent map writes / iteration and map write。
-// fixed 侧补上了 ccb.mu，同样的操作序列应当干净通过。
+// Verdict (-race): WARNING: DATA RACE, or fatal error: concurrent map writes / iteration and map write.
+// The fixed side adds ccb.mu, and the same sequence should pass cleanly.
 
 package grpc_test
 
@@ -57,13 +57,13 @@ func (lb *churnBalancer) HandleResolvedAddrs(addrs []resolver.Address, err error
 	if !atomic.CompareAndSwapInt32(&lb.started, 0, 1) {
 		return
 	}
-	// 先铺几条，保证关闭分支的 for-range 有东西可遍历
+	// seed a few entries so the close branch's for-range has something to iterate
 	for i := 0; i < 8; i++ {
 		if _, err := lb.cc.NewSubConn(addrs, balancer.NewSubConnOptions{}); err != nil {
 			return
 		}
 	}
-	// 4 条 goroutine 并发增删同一张 map：写-写本身就是数据竞态
+	// four goroutines add and remove on the same map concurrently: write-write alone is a data race
 	for i := 0; i < 4; i++ {
 		go lb.churn(addrs)
 	}
@@ -85,7 +85,7 @@ func (lb *churnBalancer) churn(addrs []resolver.Address) {
 }
 
 func (lb *churnBalancer) Close() {
-	// 故意不关 stop：让 churn 在 ClientConn 关闭、watcher 遍历 map 时仍在写
+	// deliberately do not close stop: let churn keep writing while the ClientConn closes and the watcher iterates the map
 }
 
 func TestBalancerSubConnsMapRaceProbe(t *testing.T) {
@@ -104,10 +104,10 @@ func TestBalancerSubConnsMapRaceProbe(t *testing.T) {
 	}
 	lb := b.balancer()
 	if lb == nil || atomic.LoadInt32(&lb.started) != 1 {
-		t.Fatalf("balancer 未收到地址，探针无效")
+		t.Fatalf("the balancer received no addresses; the probe is invalid")
 	}
 
-	time.Sleep(500 * time.Millisecond) // 让 churn 跑起来
-	cc.Close()                         // watcher 在关闭分支里 range subConns
+	time.Sleep(500 * time.Millisecond) // let churn get going
+	cc.Close()                         // the watcher ranges over subConns in its close branch
 	time.Sleep(1500 * time.Millisecond)
 }

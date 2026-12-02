@@ -1,6 +1,6 @@
 #!/bin/bash
-# docker#8909 —— 真实源码复现驱动
-# buggy = 修复提交的父提交；fixed = 修复提交本身。两侧跑同一份测试。
+# docker#8909 -- real-source reproduction driver
+# buggy = the parent of the fixing commit; fixed = the fixing commit itself. Both sides run the same test.
 set -u
 REPO=/home/li/gopath/src/github.com/docker/docker
 HERE=$(cd "$(dirname "$0")" && pwd)

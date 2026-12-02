@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# etcd#6278 双侧复现：单机 etcd server + clientv3/concurrency 触发器
-# buggy = 48f4a7d03，fixed = 9497e967
-# 用法：bash run.sh
+# etcd#6278 both-sides reproduction: single-node etcd server + clientv3/concurrency trigger
+# buggy = 48f4a7d03, fixed = 9497e967
+# Usage: bash run.sh
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 R="${ETCD_REPO:-/home/li/gopath/src/github.com/coreos/etcd}"
@@ -16,7 +16,7 @@ mkdir -p "$PROBE" && cp "$HERE/probe/main.go" "$PROBE/main.go"
 
 cd "$R" || { echo "repo not found: $R"; exit 9; }
 
-# 服务端用 fixed 版编译一次（#6278 只改客户端库）
+# build the server once from the fixed version (#6278 only changes the client library)
 git checkout -q 9497e967 || exit 8
 $GO build -o /tmp/etcd6278srv . || { echo "server build fail"; exit 7; }
 rm -rf /tmp/e6278 && mkdir -p /tmp/e6278

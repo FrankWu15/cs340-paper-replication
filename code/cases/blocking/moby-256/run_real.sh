@@ -1,7 +1,7 @@
 #!/bin/bash
-# docker#256 —— 真实源码复现驱动
-# 从仓库里取出对应提交的 archive.go（逐字节相同，未做任何修改），
-# 与驱动一起用 `go test archive.go <test>` 单独编译运行。
+# docker#256 -- real-source reproduction driver
+# Pulls archive.go for the given commit out of the repository (byte-identical, unmodified) and compiles/runs it
+# together with the driver via `go test archive.go <test>`.
 set -u
 REPO=/home/li/work/gp
 HERE=$(cd "$(dirname "$0")" && pwd)

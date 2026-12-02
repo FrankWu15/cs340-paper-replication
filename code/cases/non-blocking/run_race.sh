@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# 三条 minimal non-blocking 案例的重跑脚本：不变量 + 数据竞争检测器
+# Rerun script for the three minimal non-blocking cases: invariants plus the data-race detector
 #
-#   2026-11-25 用它在 Ubuntu 18.04 虚拟机（ubuntu1804-p4）上补齐了
-#   moby-28682 / kubernetes-36377 / cockroachdb-17112 的 -race 证据。
-#   本机 Windows 上 -race 产物启动即 0xC0000139（缺 race 运行时 DLL），必须 Linux。
+#   2026-11-25 it was used on the Ubuntu 18.04 virtual machine (ubuntu1804-p4) to complete the -race
+#   evidence for moby-28682 / kubernetes-36377 / cockroachdb-17112.
+#   On a native Windows host a -race binary exits immediately with 0xC0000139 (missing race runtime DLL), so Linux is required.
 #
-# 用法（在 code/cases/non-blocking/ 下）：
-#   bash run_race.sh                                   # 三条，10 轮不变量 + 100 轮 -race
+# Usage (from code/cases/non-blocking/):
+#   bash run_race.sh                                   # all three, 10 invariant rounds + 100 -race rounds
 #   CASES=moby-28682 RUNS=10 RACE_RUNS=100 bash run_race.sh
-#   SUBDIR=vm-1125 bash run_race.sh                    # 指定落盘子目录（默认 vm-1125）
+#   SUBDIR=vm-1125 bash run_race.sh                    # choose the output subdirectory (default vm-1125)
 #
-# A 段：不带 -race，看程序自己的不变量，失败退出码 3
-# B 段：go build -race，GORACE=halt_on_error=1（首次报告即停，避免刷屏；
-#       只影响一轮报几条，不影响这一轮报不报），命中即算检出
+# Section A: no -race, checking the program's own invariants, exit code 3 on failure
+# Section B: go build -race with GORACE=halt_on_error=1 (stop at the first report to avoid flooding;
+#            this only changes how many reports one round prints, not whether it reports), any hit counts as detected
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,7 +26,7 @@ echo "# $(date -Is)  go=$("$GO" version)  runs=$RUNS  race_runs=$RACE_RUNS" | te
 
 for c in $CASES; do
   d="$ROOT/$c"
-  [ -d "$d" ] || { echo "缺目录 $d"; continue; }
+  [ -d "$d" ] || { echo "missing directory $d"; continue; }
   out="$d/logs/$SUBDIR"
   mkdir -p "$out/invariant" "$out/race" "$d/bin"
   echo "================ $c"

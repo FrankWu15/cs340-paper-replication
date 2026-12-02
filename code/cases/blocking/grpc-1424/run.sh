@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# grpc#1424 —— DialContext 里 lbWatcher 泄漏，doneChan 永不关闭（补丁自带回归测试）
-# 判定：buggy FAIL ×N，fixed PASS ×N
+# grpc#1424 -- lbWatcher leaks inside DialContext and doneChan is never closed (the patch ships its own regression test)
+# Verdict: buggy FAIL x N, fixed PASS x N
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"

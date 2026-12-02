@@ -61,7 +61,8 @@ run_one() {
   out=$(env GOMAXPROCS="$gp" timeout "$to" "$bin" 2>&1); rc=$?
   verd=$(printf '%s' "$out" | grep -o 'VERDICT: [A-Z]*' | head -1 | sed 's/VERDICT: //')
   # the metric is printed by the harness programs themselves; the pattern matches their verbatim output
-  metric=$(printf '%s' "$out" | grep -oE '不一致 [0-9]+ 次|missed_close_stdin=[0-9]+' | head -1 | grep -oE '[0-9]+' | head -1)
+  # (cockroachdb-17112 prints inconsistent_snapshots=N, moby-28682 prints missed_close_stdin=N/N)
+  metric=$(printf '%s' "$out" | grep -oE 'inconsistent_snapshots=[0-9]+|missed_close_stdin=[0-9]+' | head -1 | grep -oE '[0-9]+' | head -1)
   [ -z "$metric" ] && metric=0
   raced=0; printf '%s' "$out" | grep -q 'WARNING: DATA RACE' && raced=1
   echo "$rc|$verd|$metric|$raced"

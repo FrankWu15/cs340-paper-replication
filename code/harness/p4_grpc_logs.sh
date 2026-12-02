@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 重跑 4 条 grpc 复现，把每条的原始 go test 输出按 bug 分目录留存
+# Re-run the 4 grpc reproductions, keeping each bug's raw go test output in its own directory
 set -u
 
 R=$HOME/gopath/src/google.golang.org/grpc
@@ -7,13 +7,13 @@ S=$HOME/repro-out/p4_case.sh
 OUT=$HOME/grpc_logs
 ITERS=${ITERS:-3}
 
-# p4_case.sh 在子进程里 export，本脚本自己要记录环境，需单独钉住
+# p4_case.sh exports its own environment in a subprocess, so this script has to record the environment and pin it separately
 export GOROOT=/usr/local/go1.10.8
 
 mkdir -p "$OUT"
 cd "$R" || exit 1
 
-# 先确保仓库干净，避免残留补丁影响结果
+# make the repository clean first, so leftover patches cannot skew the result
 git checkout -f -- . >/dev/null 2>&1
 git clean -fd >/dev/null 2>&1
 
@@ -23,16 +23,16 @@ run_one() {
   echo "### $name  sha=$sha  pkg=$pkg  timeout=${to}s  iters=$ITERS"
   echo "=============================================================="
   mkdir -p "$OUT/$name"
-  # 清掉上一轮的 tmp 日志，避免混淆
+  # clear the previous round's tmp logs to avoid confusion
   rm -f /tmp/grpc_*.log
 
   bash "$S" "$R" "$sha" "$test" "$pkg" "$ITERS" "$to" 2>&1 | tee "$OUT/$name/summary.txt"
 
-  # 归档本轮的逐次原始输出
+  # archive each iteration's raw output from this round
   cp /tmp/grpc_buggy_iter*.log /tmp/grpc_fixed_iter*.log "$OUT/$name/" 2>/dev/null
   cp /tmp/grpc_buggy_last.log /tmp/grpc_fixed_last.log "$OUT/$name/" 2>/dev/null
 
-  # 记录当时的环境
+  # record the environment at the time
   {
     echo "bug=$name"
     echo "sha=$sha"
@@ -55,6 +55,6 @@ run_one grpc1424 4e56696c6c5a8cd7b711a1eb8936463559361da5 "TestClientLBWatcherWi
 run_one grpc1687 c6b46087ab923e9f453ec433f99174cdd45b9b89 "TestHandlerTransport_HandleStreams_WriteStatusWrite\$"     transport 60
 
 echo "=============================================================="
-echo "全部完成，日志在 $OUT"
+echo "all done, logs under $OUT"
 find "$OUT" -type f | sort
 echo "=============================================================="

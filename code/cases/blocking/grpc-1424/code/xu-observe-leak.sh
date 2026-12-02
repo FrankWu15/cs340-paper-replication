@@ -1,33 +1,36 @@
 #!/usr/bin/env bash
-# grpc#1424 个人实验入口：真实 DialContext 路径下的协程残留观测
+# grpc#1424 personal experiment entry point: observing goroutine leaks on the real DialContext path
 #
-# 与 xu-run-1229.sh 的关系：
-#   本脚本先用 xu-run-1229.sh 在专用源码目录里完成下载/核验/补测试（只跑 1 轮做基线），
-#   再把 probe/xu_dialcontext_leak_test.go 原样复制到两侧源码树，用 go test 逐进程跑矩阵。
-#   不修改产品代码，不覆盖 logs/xu/1229 已归档的证据。
+# Relationship to xu-run-1229.sh:
+#   this script first uses xu-run-1229.sh to download / verify / patch tests in the dedicated source directories
+#   (1 round, as the baseline), then copies probe/xu_dialcontext_leak_test.go verbatim into both source trees
+#   and runs the matrix process by process with go test.
+#   It changes no product code and does not overwrite the evidence already archived under logs/xu/1229.
 #
-# 实验矩阵（主实验 12 个独立进程 + 对照 12 个 + deadline 6 个）：
-#   cancel    N=1,10  各 3 轮   两侧   —— 主实验
-#   noblock   N=1,10  各 3 轮   两侧   —— 对照：排除探针自身/清理逻辑造成的残留
-#   deadline  N=1     各 3 轮   两侧   —— 补充：外层 deadline 到期的真实路径
+# Experiment matrix (main experiment 12 separate processes + control 12 + deadline 6):
+#   cancel    N=1,10  3 rounds each  both sides  -- main experiment
+#   noblock   N=1,10  3 rounds each  both sides  -- control: rules out residue caused by the probe itself / cleanup logic
+#   deadline  N=1     3 rounds each  both sides  -- supplement: the real path where an outer deadline expires
 #
-# 用法:
-#   ./xu-observe-leak.sh              跑完整矩阵
-#   XU_OBS_FORCE=1 ./xu-observe-leak.sh   覆盖已有输出目录后重跑
-#   XU_OBS_JUDGE_ONLY=1 ./xu-observe-leak.sh  不重跑，只对已有归档重算汇总与判定
-#                                          （归档轮数不是默认的 3 时用 XU_OBS_ROUNDS 指定）
+# Usage:
+#   ./xu-observe-leak.sh               run the full matrix
+#   XU_OBS_FORCE=1 ./xu-observe-leak.sh   overwrite the existing output directory and rerun
+#   XU_OBS_JUDGE_ONLY=1 ./xu-observe-leak.sh  do not rerun, only recompute the summary and verdict for existing archives
+#                                          (use XU_OBS_ROUNDS when the archived round count is not the default 3)
 #
-# 可覆盖变量:
-#   XU1424_BUGGY / XU1424_FIXED  专用源码目录，默认 $HOME/grpc1424-leak/{buggy,fixed}
-#   XU_OBS_LOG                   日志根目录，默认 <case>/logs/xu/leak-observation
-#   XU_OBS_RES                   结果根目录，默认 <case>/results/xu/leak-observation
-#   XU_WINDOW_MS                 每次调用返回后的观察窗口，默认 200
-#   GO1424                       go 可执行文件
+# Overridable variables:
+#   XU1424_BUGGY / XU1424_FIXED  dedicated source directories, default $HOME/grpc1424-leak/{buggy,fixed}
+#   XU_OBS_LOG                   log root, default <case>/logs/xu/leak-observation
+#   XU_OBS_RES                   results root, default <case>/results/xu/leak-observation
+#   XU_WINDOW_MS                 observation window after each call returns, default 200
+#   GO1424                       go executable
 #
-# 退出码: 0 观测成立（归档记录与矩阵一致、buggy 残留 = N、fixed 与非阻塞对照均为 0、
-#           每次调用都已返回）
-#         2 buggy 未达到 N（未观测到）  3 fixed 或非阻塞对照仍有残留（对照被破坏）
-#         4 源码/构建/环境问题，有调用未返回，或归档记录与矩阵不符（缺项/重复/空目录）
+# Exit codes: 0 observation holds (archive matches the matrix, buggy residue = N, fixed and the non-blocking
+#               control are both 0, every call returned)
+#            2 buggy did not reach N (not observed)  3 fixed or the non-blocking control still shows residue
+#              (the control is broken)
+#            4 source/build/environment problem, some call did not return, or the archive does not match the
+#              matrix (missing entry / duplicate / empty directory)
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,8 +45,9 @@ WINDOW_MS="${XU_WINDOW_MS:-200}"
 ROUNDS="${XU_OBS_ROUNDS:-3}"
 JUDGE_ONLY="${XU_OBS_JUDGE_ONLY:-0}"
 
-# 实验矩阵的唯一一份定义：跑批与归档完整性校验都读这里，改矩阵只改这三行。
-#   cancel / noblock 各两档 N，deadline 固定 N=1；两侧（buggy/fixed）都跑。
+# The single definition of the experiment matrix: both the run and the archive-completeness check read it here,
+# so changing the matrix means changing these three lines only.
+#   cancel / noblock each have two N levels, deadline is fixed at N=1; both sides (buggy/fixed) are run.
 MODES_DUAL="cancel noblock"
 MODES_SINGLE="deadline"
 NS="1 10"
@@ -67,41 +71,41 @@ BAD=0
 
 log() { echo "$*"; }
 
-# ---------------------------------------------------------------- 准备
+# ---------------------------------------------------------------- preparation
 
 check_probe() {
-  [ -f "$PROBE" ] || { log "找不到探针: $PROBE"; return 1; }
+  [ -f "$PROBE" ] || { log "probe not found: $PROBE"; return 1; }
   PROBE_SHA=$(sha256sum "$PROBE" | cut -d' ' -f1)
-  log "  探针 sha256=$PROBE_SHA"
+  log "  probe sha256=$PROBE_SHA"
 }
 
 prepare_sources() {
-  log "== 1/4 用 xu-run-1229.sh 准备源码（1 轮基线）"
+  log "== 1/4 preparing sources with xu-run-1229.sh (1 baseline round)"
   XU1424_BUGGY="$BUGGY" XU1424_FIXED="$FIXED" XU1424_LOGDIR="$OUT/prep-baseline" \
     bash "$HERE/xu-run-1229.sh" 1 60 > /dev/null 2>&1
   local rc=$?
   if [ "$rc" -eq 4 ]; then
-    log "  [env] 源码准备失败（rc=4），看 $OUT/prep-baseline/summary.txt"
+    log "  [env] source preparation failed (rc=4), see $OUT/prep-baseline/summary.txt"
     return 4
   fi
-  [ "$rc" -ne 0 ] && log "  [warn] 基线 rc=$rc（非环境问题，继续）"
+  [ "$rc" -ne 0 ] && log "  [warn] baseline rc=$rc (not an environment problem, continuing)"
   local a b
   a=$(sha256sum "$BUGGY/clientconn.go" | cut -d' ' -f1)
   b=$(sha256sum "$FIXED/clientconn.go" | cut -d' ' -f1)
-  [ "$a" = "$H_BUG" ] || { log "  buggy/clientconn.go 与 $BUG_SHA 不符: $a"; return 4; }
-  [ "$b" = "$H_FIX" ] || { log "  fixed/clientconn.go 与 $FIX_SHA 不符: $b"; return 4; }
-  log "  源码核验通过：buggy=$(cat "$BUGGY/.src_sha")  fixed=$(cat "$FIXED/.src_sha")"
+  [ "$a" = "$H_BUG" ] || { log "  buggy/clientconn.go does not match $BUG_SHA: $a"; return 4; }
+  [ "$b" = "$H_FIX" ] || { log "  fixed/clientconn.go does not match $FIX_SHA: $b"; return 4; }
+  log "  source verification passed: buggy=$(cat "$BUGGY/.src_sha")  fixed=$(cat "$FIXED/.src_sha")"
 }
 
 install_probe() {
-  log "== 2/4 复制探针到两侧源码树"
+  log "== 2/4 copying the probe into both source trees"
   local d
   for d in "$BUGGY" "$FIXED"; do
     cp "$PROBE" "$d/xu_dialcontext_leak_test.go" || return 1
     [ "$(sha256sum "$d/xu_dialcontext_leak_test.go" | cut -d' ' -f1)" = "$PROBE_SHA" ] \
-      || { log "  $d 探针副本哈希不符"; return 1; }
+      || { log "  probe copy hash mismatch in $d"; return 1; }
   done
-  log "  两侧探针一致"
+  log "  both sides carry an identical probe"
 }
 
 write_env() {
@@ -125,7 +129,7 @@ write_env() {
   } > "$OUT/env.txt"
 }
 
-# ---------------------------------------------------------------- 单个进程
+# ---------------------------------------------------------------- single process
 
 run_one() {  # side mode n round
   local side="$1" mode="$2" n="$3" round="$4"
@@ -161,10 +165,10 @@ EOF
   return 0
 }
 
-# ---------------------------------------------------------------- 汇总
+# ---------------------------------------------------------------- summary
 
 build_summary() {
-  log "== 4/4 生成 summary.csv"
+  log "== 4/4 generating summary.csv"
   mkdir -p "$RES"
   python3 - "$OUT" "$RES/summary.csv" "$ROUNDS" "$NS" "$MODES_DUAL" "$MODES_SINGLE" <<'PY'
 import csv, glob, json, os, sys
@@ -212,17 +216,20 @@ with open(out_csv, 'w', newline='', encoding='utf-8') as f:
     w.writeheader()
     for r in sorted(rows, key=lambda x: (x['context_mode'], x['version'], x['n'], x['round'])):
         w.writerow(r)
-print(f"  {len(rows)} 行 -> {out_csv}")
+print(f"  {len(rows)} rows -> {out_csv}")
 
-# 判定：cancel/deadline 期望 buggy=n、fixed=0；noblock 期望两侧都 0；
-# 每个进程的 N 次调用都必须返回（没返回时"残留数 = N"可能只是卡住，不能当观测成立）。
+# Verdict: cancel/deadline expect buggy=n, fixed=0; noblock expects 0 on both sides;
+# every one of the N calls in each process must return (if one does not, "residue = N" may just mean it is stuck,
+# which cannot be counted as an observation holding).
 bad_fix = [r for r in rows if r['context_mode'] != 'noblock' and r['version'] == 'fixed' and r['target_stacks_after']]
 weak = [r for r in rows if r['context_mode'] != 'noblock' and r['version'] == 'buggy' and r['target_stacks_after'] != r['n']]
 ctrl = [r for r in rows if r['context_mode'] == 'noblock' and r['target_stacks_after']]
 not_ret = [r for r in rows if str(r['returned_calls']) != str(r['n'])]
 
-# 归档完整性：按矩阵定义算出应有的 (侧, 模式, N, 轮次) 组合，与实有记录逐条比对。
-# 空目录/缺轮次/重复记录时上面的计数全是 0，会被误判成成立，所以必须单独查。
+# Archive completeness: derive the expected (side, mode, N, round) combinations from the matrix definition
+# and compare them one by one with the records actually present.
+# With empty directories, missing rounds or duplicate records all the counts above are 0, which would be
+# misjudged as holding, so this must be checked separately.
 expected = set()
 for mode in dual:
     for n in ns:
@@ -239,14 +246,14 @@ missing = sorted(expected - seen)
 extra = sorted(seen - expected)
 dup = len(actual) - len(seen)
 
-print(f"  归档: 预期 {len(expected)} 条, 实有 {len(actual)} 条（唯一 {len(seen)}）, "
-      f"缺 {len(missing)} 条, 多 {len(extra)} 条, 重复 {dup} 条")
+print(f"  archive: expected {len(expected)} entries, found {len(actual)} ({len(seen)} unique), "
+      f"missing {len(missing)}, extra {len(extra)}, duplicate {dup}")
 for k in missing[:5]:
-    print(f"    缺: {k[0]} {k[1]} N={k[2]} round{k[3]}")
+    print(f"    missing: {k[0]} {k[1]} N={k[2]} round{k[3]}")
 for k in extra[:5]:
-    print(f"    多: {k[0]} {k[1]} N={k[2]} round{k[3]}")
-print(f"  对照: fixed 残留 {len(bad_fix)} 行, buggy 未达 N {len(weak)} 行, "
-      f"noblock 残留 {len(ctrl)} 行, 调用未全部返回 {len(not_ret)} 行")
+    print(f"    extra: {k[0]} {k[1]} N={k[2]} round{k[3]}")
+print(f"  checks: fixed residual {len(bad_fix)} rows, buggy below N {len(weak)} rows, "
+      f"noblock residual {len(ctrl)} rows, calls not all returned {len(not_ret)} rows")
 with open(os.path.join(os.path.dirname(out_csv), 'verdict.txt'), 'w') as f:
     f.write(f"bad_fix={len(bad_fix)}\nweak={len(weak)}\nctrl={len(ctrl)}\n"
             f"not_returned={len(not_ret)}\nrows={len(actual)}\n"
@@ -269,11 +276,13 @@ for r in rows:
 PY
 }
 
-# ---------------------------------------------------------------- 验收
+# ---------------------------------------------------------------- acceptance
 
-# 四项都必须满足才算观测成立：归档记录与矩阵定义逐条对齐（不缺、不多、不重复）、
-# 缺陷版达到 N、修复版为 0、非阻塞对照为 0，且每个进程的 N 次调用全部返回
-# （没返回时残留数不可信，空目录时各项计数又都是 0，所以完整性必须单独查）。
+# All four conditions must hold for the observation to count: the archive aligns entry by entry with the matrix
+# definition (nothing missing, extra or duplicated), the buggy version reaches N, the fixed version is 0, the
+# non-blocking control is 0, and all N calls in every process return
+# (without returns the residue count is untrustworthy, and with empty directories every count is 0, so
+# completeness has to be checked separately).
 finish() {
   local vf="$RES/verdict.txt"
   if [ -f "$vf" ]; then
@@ -287,7 +296,7 @@ finish() {
     [ "${expected:-0}" -gt 0 ] || ARCHIVE_BAD=$((ARCHIVE_BAD + 1))
     [ "${rows:-0}" -eq "${expected:-0}" ] || ARCHIVE_BAD=$((ARCHIVE_BAD + 1))
   else
-    # 没有 verdict.txt 就等于没有归档，任何计数都不能当成立
+    # without verdict.txt there is no archive at all, and no count may be considered as holding
     FIX_RESIDUAL=0; BUG_FAILS=0; CTRL_RESIDUAL=0; NOT_RETURNED=0
     ARCHIVE_BAD=1
   fi
@@ -298,10 +307,11 @@ finish() {
   if [ "$BAD" -gt 0 ]; then
     result="ENV_ERROR"; rc=4
   elif [ "$ARCHIVE_BAD" -gt 0 ]; then
-    # 记录不完整（空目录、缺轮次、重复）时其余判定无意义，不能报成立
+    # with incomplete records (empty directories, missing rounds, duplicates) the other verdicts are meaningless
+    # and holding must not be reported
     result="ARCHIVE_INCOMPLETE"; rc=4
   elif [ "$NOT_RETURNED" -gt 0 ]; then
-    # 有调用没返回：残留数不可信，不能算作观测成立
+    # some call never returned: the residue count is untrustworthy, this cannot count as holding
     result="INCOMPLETE"; rc=4
   elif [ "$FIX_RESIDUAL" -gt 0 ]; then
     result="FIXED_RESIDUAL"; rc=3
@@ -317,19 +327,19 @@ finish() {
   return "$rc"
 }
 
-# ---------------------------------------------------------------- 主流程
+# ---------------------------------------------------------------- main flow
 
 main() {
-  echo "############ grpc1424 真实 DialContext 协程残留观测  window=${WINDOW_MS}ms  rounds=$ROUNDS"
+  echo "############ grpc1424 real DialContext goroutine-leak observation  window=${WINDOW_MS}ms  rounds=$ROUNDS"
 
   if [ "$JUDGE_ONLY" = "1" ]; then
-    log "== 只判定：不重跑，直接对 $OUT 的归档重算汇总"
+    log "== judge only: no rerun, recomputing the summary from the archive in $OUT"
     build_summary || return 4
     finish
     return $?
   fi
 
-  [ -x "$GOBIN" ] || { log "找不到 go: $GOBIN（用 GO1424 指定）"; return 4; }
+  [ -x "$GOBIN" ] || { log "go not found: $GOBIN (set it with GO1424)"; return 4; }
   mkdir -p "$OUT" "$RES" || return 4
 
   check_probe || return 4
@@ -337,7 +347,7 @@ main() {
   install_probe || return 4
   write_env
 
-  log "== 3/4 跑矩阵"
+  log "== 3/4 running the matrix"
   local mode n r
   for mode in $MODES_DUAL; do
     for n in $NS; do
@@ -358,24 +368,24 @@ main() {
   finish
 }
 
-# 目录先建好并做非空检查：tee 会在 main 启动前就创建 summary.txt，
-# 所以「是否已有归档」必须在开启管道之前判断。
-mkdir -p "$OUT" "$RES" || { echo "无法创建输出目录: $OUT"; exit 4; }
+# Create the directories first and check them for content: tee creates summary.txt before main even starts,
+# so whether an archive already exists must be decided before the pipe is opened.
+mkdir -p "$OUT" "$RES" || { echo "cannot create output directory: $OUT"; exit 4; }
 
-# 只判定模式：对已有归档重算，不重跑，也不覆盖归档里的 summary.txt
+# judge-only mode: recompute from the existing archive, neither rerun nor overwrite the archived summary.txt
 if [ "$JUDGE_ONLY" = "1" ]; then
   main
   exit $?
 fi
 
 if [ -n "$(ls -A "$OUT" 2>/dev/null)$(ls -A "$RES" 2>/dev/null)" ] && [ "${XU_OBS_FORCE:-0}" != "1" ]; then
-  echo "输出目录已有内容: $OUT"
-  echo "确需重跑请加 XU_OBS_FORCE=1（只清空本实验子目录，不碰 logs/xu/1229）"
+  echo "output directory already has content: $OUT"
+  echo "to really rerun, add XU_OBS_FORCE=1 (only this experiment's subdirectories are cleared, logs/xu/1229 is untouched)"
   exit 4
 fi
 if [ "${XU_OBS_FORCE:-0}" = "1" ]; then
   rm -rf "${OUT:?}"/* "${RES:?}"/*
-  echo "已清空本实验目录（XU_OBS_FORCE=1）"
+  echo "cleared this experiment's directories (XU_OBS_FORCE=1)"
 fi
 
 main 2>&1 | tee "$OUT/summary.txt"
@@ -383,7 +393,7 @@ rcs=("${PIPESTATUS[@]}")
 rc=${rcs[0]}
 tee_rc=${rcs[1]:-0}
 if [ "$tee_rc" -ne 0 ]; then
-  echo "写 $OUT/summary.txt 失败，本次记录不完整（main 退出码 $rc）" >&2
+  echo "failed to write $OUT/summary.txt, this record is incomplete (main exit code $rc)" >&2
   exit 4
 fi
 exit "$rc"

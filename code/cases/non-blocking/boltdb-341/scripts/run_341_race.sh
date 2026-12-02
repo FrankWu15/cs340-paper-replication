@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# boltdb#341 补测：给它补上 -race 证据
-# 两个探针，避免"探针写得不并发 → 误判 -race 抓不到"
-#   A 原样探针（与已入库判定同一份：buggy 分支提前 return，之后不再碰 db）
-#   B 并发探针（写事务在循环 Put 的同时另一路 Close —— 真正让两者并发）
-# 判据：进程输出里有 "WARNING: DATA RACE"；副作用记 VERDICT / SIGSEGV
+# boltdb#341 supplementary run: adding the -race evidence for it
+# Two probes, to avoid "a probe written without concurrency -> -race wrongly appears unable to catch it"
+#   A the original probe (the same one used for the archived verdict: the buggy branch returns early and never
+#     touches db again)
+#   B a concurrent probe (a write transaction loops on Put while another path Close()s -- genuinely concurrent)
+# Criterion: "WARNING: DATA RACE" appears in the process output; side effects are recorded as VERDICT / SIGSEGV
 set -u
 GOPATH="${REPRO_GOPATH:-$HOME/gopath}"
 GO110="${GO110:-/usr/local/go1.10.8/bin/go}"
@@ -108,13 +109,13 @@ func main() {
 	}
 	b := tx.Bucket([]byte("b"))
 
-	// 另一路：100ms 后 Close（buggy 版不会等待写事务）
+	// other path: Close after 100ms (the buggy version does not wait for the write transaction)
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 		db.Close()
 	}()
 
-	// 主路：持续用这个写事务，Close 与它在时间上重叠
+	// main path: keep using this write transaction, overlapping Close in time
 	deadline := time.Now().Add(3 * time.Second)
 	n := 0
 	for time.Now().Before(deadline) {
@@ -135,7 +136,7 @@ run_side() {
     dir="$GOPATH/src/bprobe$p"
     bin="$OUT/bin_${p}_${side}"
     if ! ( cd "$dir" && "$GO110" build -race -o "$bin" main.go ) > "$OUT/logs/build_${p}_${side}.log" 2>&1; then
-      echo "  BUILD FAILED ($p/$side) — see logs/build_${p}_${side}.log"
+      echo "  BUILD FAILED ($p/$side) - see logs/build_${p}_${side}.log"
       echo "$side,$p,build_failed,0,0,-" >> "$CSV"
       continue
     fi
@@ -165,7 +166,7 @@ run_side buggy 55af28c
 run_side fixed c69cb102
 
 echo
-echo "== 汇总（race=1 的轮次） =="
-awk -F, 'NR>1 && $4==1 {c[$1"_"$2]++} END{for(k in c) printf "  %s: %d 轮报 DATA RACE\n", k, c[k]}' "$CSV"
-[ "$(awk -F, 'NR>1 && $4==1' "$CSV" | wc -l)" -eq 0 ] && echo "  (无)"
+echo "== summary (rounds with race=1) =="
+awk -F, 'NR>1 && $4==1 {c[$1"_"$2]++} END{for(k in c) printf "  %s: %d rounds reported DATA RACE\n", k, c[k]}' "$CSV"
+[ "$(awk -F, 'NR>1 && $4==1' "$CSV" | wc -l)" -eq 0 ] && echo "  (none)"
 echo "CSV: $CSV"

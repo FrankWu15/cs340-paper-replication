@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# grpc#1687 —— handler server 重复 WriteStatus 导致 send on closed channel
-# 判定：buggy FAIL ×N（panic），fixed PASS ×N
-# 注意：包目录必须是 transport，不是 test
+# grpc#1687 -- a repeated WriteStatus on the handler server causes send on closed channel
+# Verdict: buggy FAIL x N (panic), fixed PASS x N
+# Note: the package directory must be transport, not test
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"

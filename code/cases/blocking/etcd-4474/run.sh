@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# etcd#4474 双侧复现：单节点 raftexample 重启
-# buggy = 0cb304ec^ (5e47ba3fa)，fixed = 0cb304ec
-# 用法：bash run.sh
+# etcd#4474 both-sides reproduction: single-node raftexample restart
+# buggy = 0cb304ec^ (5e47ba3fa), fixed = 0cb304ec
+# Usage: bash run.sh
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 R="${ETCD_REPO:-/home/li/gopath/src/github.com/coreos/etcd}"

@@ -1,5 +1,6 @@
 #!/bin/bash
-# P5 单条 blocking bug 的「裸进程」检测：去掉所有 Go 层 timer，让 checkdead 有机会触发。
+# P5 detection of a single blocking bug with a bare process: strip out every Go-level timer so that
+# checkdead gets a chance to fire.
 # usage: run_one.sh <fix_sha> <pkg_subdir> <test_regex> [wait_sec]
 set -u
 export GOPATH=$HOME/gopath GO111MODULE=off GOROOT=/usr/local/go1.10.8
@@ -24,7 +25,7 @@ echo "build_rc=$BRC"
 if [ "$BRC" -ne 0 ]; then tail -6 /tmp/p5/build.log; exit 1; fi
 timeout -s QUIT "$WAIT" /tmp/p5/t.bin -test.v -test.timeout 0 -test.run "$RE" > /tmp/p5/run.log 2>&1
 RC=$?
-echo "run_rc=$RC   (124=被外部杀掉/静默挂起, 2=信号退出)"
+echo "run_rc=$RC   (124=killed externally/silently hung, 2=exited on a signal)"
 echo "deadlock_msg=$(grep -c 'all goroutines are asleep' /tmp/p5/run.log)"
 echo "goroutines=$(grep -c '^goroutine ' /tmp/p5/run.log)"
 echo "runs=$(grep -c '^=== RUN' /tmp/p5/run.log)"

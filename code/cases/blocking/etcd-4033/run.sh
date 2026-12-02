@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# etcd#4033 双侧复现
-# buggy = bff857dc2（+ 从 fix 移植 raftexample_test.go），fixed = b7cf2385
-# 用法：bash run.sh          （虚拟机内，仓库需在 $GOPATH/src/github.com/coreos/etcd）
+# etcd#4033 both-sides reproduction
+# buggy = bff857dc2 (+ raftexample_test.go ported from the fix), fixed = b7cf2385
+# Usage: bash run.sh          (inside the VM; the repository must be at $GOPATH/src/github.com/coreos/etcd)
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 R="${ETCD_REPO:-/home/li/gopath/src/github.com/coreos/etcd}"

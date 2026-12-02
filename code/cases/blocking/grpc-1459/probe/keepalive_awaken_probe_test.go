@@ -1,9 +1,10 @@
-// grpc#1459 探针 —— client keepalive 唤醒后未复位 awakenKeepalive，keepalive 协程在持有 t.mu 时
-// 阻塞在 <-t.awakenKeepalive 上，此后任何 NewStream 取 t.mu 都会永久挂起。
+// grpc#1459 probe -- after a client keepalive wake-up fails to reset awakenKeepalive, the keepalive goroutine
+// blocks on <-t.awakenKeepalive while holding t.mu, and from then on any NewStream that takes t.mu hangs forever.
 //
-// 判定：第二次 RPC 不返回（go test -timeout 杀掉，栈里能看到 NewStream → sync.Mutex.Lock）。
+// Verdict: the second RPC never returns (go test -timeout kills it; the stacks show NewStream -> sync.Mutex.Lock).
 //
-// 放在仓库根目录、package grpc_test，靠公开 API 触发，不改动被测包内部符号。
+// Lives at the repository root in package grpc_test, triggered through public APIs only, changing no internal symbols
+// of the package under test.
 
 package grpc_test
 
@@ -54,7 +55,7 @@ func TestKeepaliveAwakenDeadlockProbe(t *testing.T) {
 	go s.Serve(lis)
 	defer s.Stop()
 
-	// keepalive.Time 调小，让 keepalive 协程在几轮 tick 内就进入 dormant 分支
+	// keepalive.Time is shortened so the keepalive goroutine reaches the dormant branch within a few ticks
 	cc, err := grpc.Dial(lis.Addr().String(), grpc.WithInsecure(),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{
 			Time:    100 * time.Millisecond,
@@ -67,8 +68,8 @@ func TestKeepaliveAwakenDeadlockProbe(t *testing.T) {
 
 	c := testpb.NewTestServiceClient(cc)
 
-	// 第一次 RPC 唤醒 keepalive；此后每一轮「失效的唤醒令牌」都会让 keepalive 协程在持 t.mu 时
-	// 阻塞在 <-awakenKeepalive 上。第 2 次 RPC 仍能返回，第 3 次开始卡在 NewStream 的 t.mu.Lock。
+	// the first RPC wakes keepalive; after that every "stale wake-up token" round leaves the keepalive goroutine
+	// blocked on <-awakenKeepalive while holding t.mu. RPC 2 still returns; from RPC 3 on it hangs in NewStream's t.mu.Lock.
 	for i := 1; i <= 4; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if _, err := c.EmptyCall(ctx, &testpb.Empty{}); err != nil {
@@ -79,5 +80,5 @@ func TestKeepaliveAwakenDeadlockProbe(t *testing.T) {
 		t.Logf("RPC #%d returned", i)
 		time.Sleep(700 * time.Millisecond)
 	}
-	t.Logf("4 次 RPC 全部返回：未触发死锁")
+	t.Logf("all 4 RPCs returned: the deadlock did not trigger")
 }

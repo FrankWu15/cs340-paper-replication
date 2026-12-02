@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# grpc#1293 —— 删除在途流不通知对端，调用方空等（补丁自带官方测试）
-# 判定：buggy FAIL ×N，fixed PASS ×N
+# grpc#1293 -- removing an in-flight stream without notifying the peer, so the caller waits forever (the patch ships its own official test)
+# Verdict: buggy FAIL x N, fixed PASS x N
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"

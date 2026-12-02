@@ -45,20 +45,20 @@ func checkLock(name string, devices *DeviceSet) {
 
     select {
     case <-done:
-        fmt.Println(name, ": 成功获取锁")
+        fmt.Println(name, ": lock acquired")
     case <-time.After(2 * time.Second):
-        fmt.Println(name, ": 获取锁超时，发生死锁")
+        fmt.Println(name, ": timed out acquiring the lock, deadlock")
     }
 }
 
 func main() {
-    fmt.Println("===== Docker moby#17176 最小复现 =====")
+    fmt.Println("===== Docker moby#17176 minimal reproduction =====")
 
     buggy := &DeviceSet{nrDeletedDevices: 0}
     buggy.cleanupDeletedDevicesBuggy()
-    checkLock("原始代码", buggy)
+    checkLock("original code", buggy)
 
     fixed := &DeviceSet{nrDeletedDevices: 0}
     fixed.cleanupDeletedDevicesFixed()
-    checkLock("修复代码", fixed)
+    checkLock("fixed code", fixed)
 }

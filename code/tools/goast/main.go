@@ -1,12 +1,13 @@
-// goast 统计一个 Go 仓库中 goroutine 创建点与并发原语的使用次数，
-// 用于复现论文 Table 2（goroutine 创建点）与 Table 4（并发原语使用）。
+// goast counts goroutine creation sites and concurrency primitive usages in a Go repository,
+// to reproduce the paper's Table 2 (goroutine creation sites) and Table 4 (concurrency primitive usage).
 //
-// 用法:
+// Usage:
 //
 //	go run ./tools/goast -root ../vendor/etcd -json ../out/static_etcd.json
 //
-// 口径说明见 config/apps.yaml 的 static_rules；论文未公开其工具，
-// 这里是"同方法重实现"，口径一旦冻结就不要改，否则数字不可比。
+// The counting rules are documented in config/apps.yaml under static_rules; the paper does not publish its tool,
+// so this is a "same-method reimplementation" -- once the rules are frozen they must not change, or the figures stop
+// being comparable.
 package main
 
 import (
@@ -22,12 +23,12 @@ import (
 	"strings"
 )
 
-// Counts 对应论文 Table 2 / Table 4 的列。
+// Counts corresponds to the columns of the paper's Table 2 / Table 4.
 type Counts struct {
-	GoStmtNormal    int `json:"go_stmt_normal"`    // 用普通函数创建 goroutine
-	GoStmtAnonymous int `json:"go_stmt_anonymous"` // 用匿名函数创建 goroutine
-	Mutex           int `json:"mutex"`             // 严格口径：能推断出接收者是 Mutex/RWMutex 的调用
-	LockCalls       int `json:"lock_calls"`        // 机械口径：.Lock/.Unlock/.RLock/.RUnlock 调用点，不看接收者类型
+	GoStmtNormal    int `json:"go_stmt_normal"`    // goroutine created from a plain function
+	GoStmtAnonymous int `json:"go_stmt_anonymous"` // goroutine created from an anonymous function
+	Mutex           int `json:"mutex"`             // strict rule: calls whose receiver can be inferred as Mutex/RWMutex
+	LockCalls       int `json:"lock_calls"`        // mechanical rule: .Lock/.Unlock/.RLock/.RUnlock call sites, receiver type ignored
 	Atomic          int `json:"atomic"`
 	Once            int `json:"once"`
 	WaitGroup       int `json:"waitgroup"`
@@ -36,17 +37,18 @@ type Counts struct {
 	ChanSend        int `json:"chan_send"`
 	ChanRecv        int `json:"chan_recv"`
 	Select          int `json:"select"`
-	MiscPool        int `json:"misc_pool"`    // 论文 Misc 列的口径：sync.Pool 引用点
-	MiscContext     int `json:"misc_context"` // 诊断用：context.* 调用点（不是论文口径）
+	MiscPool        int `json:"misc_pool"`    // the paper's Misc column rule: sync.Pool reference sites
+	MiscContext     int `json:"misc_context"` // diagnostic only: context.* call sites (not the paper's rule)
 	Files           int `json:"files"`
 	Lines           int `json:"lines"`
 	ParseErrors     int `json:"parse_errors"`
-	// 解析失败的文件及原因。必须留痕：静默计数会让"少量失败"永远查不出根因。
+	// Files that failed to parse and why. This must be recorded: silently counting them means a "small number of
+	// failures" can never be traced to a root cause.
 	ParseErrorFiles []string `json:"parse_error_files,omitempty"`
 	Root            string   `json:"root"`
 }
 
-// Chan 总量；论文的 chan 列应与此对应（口径见 config）。
+// Chan total; the paper's chan column should correspond to this (rules in config).
 func (c Counts) Chan() int { return c.ChanMake + c.ChanSend + c.ChanRecv }
 
 type stringList []string
@@ -57,9 +59,9 @@ func (s *stringList) Set(v string) error {
 	return nil
 }
 
-// ---------- 类型推断（轻量启发式，不做 full type-check） ----------
+// ---------- type inference (lightweight heuristics, no full type-check) ----------
 
-// kindOf 把表达式映射到原语类别：mutex / once / waitgroup / cond / atomic / misc。
+// kindOf maps an expression to a primitive kind: mutex / once / waitgroup / cond / atomic / misc.
 func kindOf(e ast.Expr) string {
 	sel, ok := e.(*ast.SelectorExpr)
 	if !ok {
@@ -86,9 +88,9 @@ func kindOf(e ast.Expr) string {
 	case "context":
 		return "misc"
 	}
-	// 自研包装类型：cockroachdb 把标准库的锁全包了一层
-	// （pkg/util/syncutil.Mutex，全仓 165 处，而 sync.Mutex 只有 1 处），
-	// 只认 "sync" 包名会让它的锁统计直接归零。这里按类型名兜底。
+	// Project-specific wrapper types: cockroachdb wraps every standard-library lock
+	// (pkg/util/syncutil.Mutex, 165 occurrences across the repo, versus 1 for sync.Mutex),
+	// so matching only the "sync" package name would drive its lock count to zero. Fall back on the type name.
 	switch sel.Sel.Name {
 	case "Mutex", "RWMutex":
 		return "mutex"
@@ -102,12 +104,12 @@ func kindOf(e ast.Expr) string {
 	return ""
 }
 
-// isLockMethod 判断方法名是否属于锁操作。
+// isLockMethod reports whether the method name is a lock operation.
 func isLockMethod(s string) bool {
 	return s == "Lock" || s == "Unlock" || s == "RLock" || s == "RUnlock"
 }
 
-// collectHints 收集变量名 → 原语类别。覆盖 var 声明、:= 复合字面量、结构体字段。
+// collectHints collects variable name -> primitive kind, covering var declarations, := composite literals, and struct fields.
 func collectHints(f *ast.File, hints map[string]string) {
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -136,7 +138,7 @@ func collectHints(f *ast.File, hints map[string]string) {
 					}
 				}
 			}
-		case *ast.StructType: // 字段：wg sync.WaitGroup
+		case *ast.StructType: // fields: wg sync.WaitGroup
 			if x.Fields != nil {
 				for _, fld := range x.Fields.List {
 					if fld.Type == nil {
@@ -154,7 +156,7 @@ func collectHints(f *ast.File, hints map[string]string) {
 	})
 }
 
-// recvName 取调用接收者的名字：wg.Add -> "wg"；x.wg.Add -> "wg"。
+// recvName takes the call receiver's name: wg.Add -> "wg"; x.wg.Add -> "wg".
 func recvName(e ast.Expr) string {
 	switch v := e.(type) {
 	case *ast.Ident:
@@ -169,7 +171,7 @@ func recvName(e ast.Expr) string {
 	return ""
 }
 
-// ---------- 计数 ----------
+// ---------- counting ----------
 
 func count(f *ast.File, hints map[string]string, c *Counts) {
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -203,14 +205,14 @@ func count(f *ast.File, hints map[string]string, c *Counts) {
 				}
 			case *ast.SelectorExpr:
 				method := fn.Sel.Name
-				// 机械口径：不看接收者，凡锁方法调用都记一次。
-				// 这条对包装类型、内嵌 mutex、跨文件定义都成立，可用 grep 复核。
+				// mechanical rule: ignore the receiver and count every lock-method call.
+				// This holds for wrapper types, embedded mutexes and cross-file definitions, and can be checked with grep.
 				if isLockMethod(method) {
 					c.LockCalls++
 				}
-				// 变量/字段上的方法调用：靠 hints 消歧。
-				// 必须先查 hints 再判包名——mu.Lock() 的接收者本身也是 *ast.Ident，
-				// 若先走包名分支并 return，所有直接对局部变量加锁的调用都会被吞掉。
+				// method calls on variables/fields: disambiguate via hints.
+				// Hints must be consulted before the package name -- the receiver of mu.Lock() is itself an *ast.Ident,
+				// so taking the package-name branch and returning first would swallow every lock taken directly on a local.
 				switch hints[recvName(fn.X)] {
 				case "mutex":
 					if isLockMethod(method) {
@@ -246,9 +248,9 @@ func count(f *ast.File, hints map[string]string, c *Counts) {
 			}
 
 		case *ast.SelectorExpr:
-			// 论文 Table 4 的 Misc 列 = sync.Pool。
-			// 证据：etcd 该列为 0（而 etcd 有 277 处 context，排除 context 口径），
-			// 且 boltdb=2、docker=14 与本口径逐个吻合。详见 out/table2_table4_compare.md。
+			// The paper's Table 4 Misc column = sync.Pool.
+			// Evidence: etcd's column is 0 (etcd has 277 context uses, ruling out the context rule),
+			// and boltdb=2, docker=14 match this rule one by one. See out/table2_table4_compare.md.
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "sync" && x.Sel.Name == "Pool" {
 				c.MiscPool++
 			}
@@ -258,12 +260,12 @@ func count(f *ast.File, hints map[string]string, c *Counts) {
 }
 
 func main() {
-	root := flag.String("root", ".", "仓库根目录")
-	out := flag.String("json", "", "输出 JSON 路径，空则打印到 stdout")
-	includeTests := flag.Bool("include-tests", false, "是否统计 *_test.go（论文口径未知，默认排除）")
-	includeVendor := flag.Bool("include-vendor", false, "是否统计 vendor/（论文的 LOC 分母含 vendor，创建点分子是否含 vendor 待核，故留开关）")
+	root := flag.String("root", ".", "repository root")
+	out := flag.String("json", "", "output JSON path; empty prints to stdout")
+	includeTests := flag.Bool("include-tests", false, "count *_test.go too (the paper's rule is unknown; excluded by default)")
+	includeVendor := flag.Bool("include-vendor", false, "count vendor/ too (the paper's LOC denominator includes vendor; whether the creation-site numerator does is unverified, hence the switch)")
 	var skips stringList
-	flag.Var(&skips, "skip", "额外跳过的目录名，可重复（vendor 默认跳过）")
+	flag.Var(&skips, "skip", "extra directory names to skip, repeatable (vendor is skipped by default)")
 	flag.Parse()
 
 	skipSet := map[string]bool{"vendor": true, ".git": true, "third_party": true}

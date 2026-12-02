@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# grpc#793 —— 二次 GracefulStop 自我死锁（补丁自带官方测试）
-# 判定：buggy TIMEOUT ×N，fixed PASS ×N
+# grpc#793 -- a second GracefulStop deadlocks itself (the patch ships its own official test)
+# Verdict: buggy TIMEOUT x N, fixed PASS x N
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"

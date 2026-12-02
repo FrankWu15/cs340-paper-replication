@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# grpc#1850 —— 客户端发送配额泄漏（写大消息卡到 deadline）
+# grpc#1850 -- the client's send quota leaks (writing a large message stalls until the deadline)
 #
-# 这条 bug 是按概率触发：单次跑官方测试约 16%~20% 命中，3 次循环基本看不出来。
-# 所以单独给一个 N 次循环的入口。
+# This bug triggers probabilistically: a single run of the official test hits about 16%~20% of the time, so
+# 3 rounds rarely show it. Hence this separate entry point for N iterations.
 #
-# 判定（P4_DEADLINE_HIT=1 打开）：
-#   DEADLINE → 输出里有 DeadlineExceeded，说明 RPC 卡在写操作上直到测试自身 10s deadline
-#              → buggy 侧命中
-#   PASS     → 拿到期望的 ResourceExhausted
-# fixed 侧应全 PASS。
+# Verdict (with P4_DEADLINE_HIT=1 enabled):
+#   DEADLINE -> the output contains DeadlineExceeded, meaning the RPC stalled in the write until the test's own
+#               10s deadline -> a hit on the buggy side
+#   PASS     -> the expected ResourceExhausted was returned
+# The fixed side should be all PASS.
 #
-# 用法: bash run_loop.sh [循环次数=50] [单次timeout秒=40]
+# Usage: bash run_loop.sh [iterations=50] [per-run timeout seconds=40]
 
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# grpc#1667 —— ccBalancerWrapper.subConns 无同步 map（数据竞态）
-# 判定：buggy 检出 DATA RACE，fixed 干净通过
+# grpc#1667 -- ccBalancerWrapper.subConns is an unsynchronised map (data race)
+# Verdict: buggy reports DATA RACE, fixed passes cleanly
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../../.." && pwd)"

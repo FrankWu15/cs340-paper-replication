@@ -1,5 +1,5 @@
-// docker#27782 修复版 —— 用 ctx 统一关闭信号，Remove 交给独立 goroutine，
-// 发送侧可被 ctx 打断，不会再卡在"必须送达最后一条"上。
+// docker#27782, fixed version -- a ctx unifies the close signal, Remove runs in its own goroutine,
+// and the sending side is interruptible by ctx, so it no longer insists on "delivering the last message".
 package main
 
 import (
@@ -79,7 +79,7 @@ func followLogs(src io.Reader, lw *LogWatcher, fw *FileWatcher, name string) err
 			select {
 			case lw.Msg <- msg:
 			case <-ctx.Done():
-				return errDone // 关闭时直接退出，不再强行送达
+				return errDone // exit straight away on close instead of forcing the delivery
 			}
 		}
 		if err != nil {
@@ -109,7 +109,7 @@ func main() {
 	case <-done:
 		if fw.Watched("container-json.log") {
 			fmt.Println("VERDICT: BUG")
-			fmt.Println("fileWatcher 未 Remove")
+			fmt.Println("fileWatcher was never Remove'd")
 			os.Exit(3)
 		}
 		fmt.Println("VERDICT: OK")

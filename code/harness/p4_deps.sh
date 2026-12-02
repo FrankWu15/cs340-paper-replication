@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# p4_deps.sh —— 反复编译，自动补齐缺失的依赖包
-# 用法: p4_deps.sh <repo_dir> <pkg_subdir>
+# p4_deps.sh -- build repeatedly and fill in missing dependency packages automatically
+# Usage: p4_deps.sh <repo_dir> <pkg_subdir>
 set -u
 REPO=${1:?repo}
 PKG=${2:-.}
@@ -11,7 +11,7 @@ export PATH=$GOROOT/bin:$PATH
 
 cd "$REPO/$PKG" || exit 1
 for i in $(seq 1 15); do
-  # 用 go test -c 编译测试二进制但不运行，才能暴露 _test.go 里的依赖
+  # go test -c compiles the test binary without running it, which is what exposes the dependencies in _test.go
   out=$(go test -vet=off -c -o /tmp/_probe.test . 2>&1)
   missing=$(printf '%s\n' "$out" | grep -oE 'cannot find package "[^"]+"' | sed 's/cannot find package "//; s/"$//' | sort -u)
   if [ -z "$missing" ]; then

@@ -1,17 +1,17 @@
 package main
 
-// BoltDB Bug #3 —— beginTx 错误分支不释放 metalock
-// 对应修复 commit: defdb743cdca840890fea24c3111a7bffe5cc0a3（"Fix deadlock on remmap"）
-// buggy commit:    01bc9be72f46f0f1978b1f1581440c399b3a7684
+// BoltDB Bug #3 -- the beginTx error branch never releases metalock
+// Fix commit:  defdb743cdca840890fea24c3111a7bffe5cc0a3 ("Fix deadlock on remmap")
+// buggy commit: 01bc9be72f46f0f1978b1f1581440c399b3a7684
 //
-// 机理：buggy 版 beginTx() 先拿 mmaplock.RLock() 再拿 metalock.Lock()；
-//       当 db.opened == false（Close 之后）时，只 RUnlock 就 return，
-//       漏了 metalock.Unlock()，metalock 被永久占用，之后任何事务操作都会卡死。
-// 修复：beginTx 里把 metalock 提前到 mmaplock 之前，并在错误分支补上 Unlock。
+// Mechanism: in the buggy version beginTx() takes mmaplock.RLock() first and metalock.Lock() second;
+//            when db.opened == false (after Close) it only RUnlocks and returns, missing metalock.Unlock(),
+//            so metalock stays held forever and every later transaction hangs.
+// Fix: beginTx takes metalock before mmaplock and adds the missing Unlock on the error branch.
 //
-// 运行：
-//   ./repro -mode closed    # 主实验：Close 之后再 Begin，触发死锁
-//   ./repro -mode remap     # 附实验：读事务与 mmap 重映射并发压测
+// Run:
+//   ./repro -mode closed    # main experiment: Begin after Close, triggers the deadlock
+//   ./repro -mode remap     # side experiment: read transactions under concurrent mmap remapping
 
 import (
 	"flag"
@@ -25,9 +25,9 @@ import (
 )
 
 var (
-	mode = flag.String("mode", "closed", "触发模式: closed | remap")
-	path = flag.String("path", "/tmp/bolt-b3.db", "db 文件路径")
-	secs = flag.Int("secs", 20, "remap 模式压测秒数")
+	mode = flag.String("mode", "closed", "trigger mode: closed | remap")
+	path = flag.String("path", "/tmp/bolt-b3.db", "db file path")
+	secs = flag.Int("secs", 20, "remap-mode stress duration in seconds")
 )
 
 func must(err error) {
@@ -42,13 +42,13 @@ func main() {
 
 	db, err := bolt.Open(*path, 0600)
 	must(err)
-	fmt.Println("[1] Open 成功:", *path)
+	fmt.Println("[1] Open succeeded:", *path)
 
 	must(db.Update(func(tx *bolt.Tx) error {
 		_, e := tx.CreateBucketIfNotExists([]byte("b"))
 		return e
 	}))
-	fmt.Println("[2] 建 bucket 成功")
+	fmt.Println("[2] bucket created")
 
 	switch *mode {
 	case "closed":
@@ -56,27 +56,27 @@ func main() {
 	case "remap":
 		runRemap(db)
 	default:
-		fmt.Println("未知模式:", *mode)
+		fmt.Println("unknown mode:", *mode)
 		os.Exit(2)
 	}
 }
 
-// --- 模式一：Close 之后再 Begin ---
+// --- mode 1: Begin after Close ---
 func runClosed(db *bolt.DB) {
 	must(db.Close())
-	fmt.Println("[3] Close 完成")
+	fmt.Println("[3] Close done")
 
 	_, err := db.Begin(false)
-	fmt.Printf("[4] 第 1 次 Begin(false) 返回: %v  <-- 期望 ErrDatabaseNotOpen\n", err)
+	fmt.Printf("[4] first Begin(false) returned: %v  <-- expect ErrDatabaseNotOpen\n", err)
 
-	fmt.Println("[5] 第 2 次 Begin(false)，buggy 版本会卡死在这里 ...")
+	fmt.Println("[5] second Begin(false); the buggy version hangs here ...")
 	start := time.Now()
 	_, err = db.Begin(false)
-	fmt.Printf("[6] 第 2 次 Begin(false) 返回: %v (耗时 %v)\n", err, time.Since(start))
-	fmt.Println("结论: 未卡死")
+	fmt.Printf("[6] second Begin(false) returned: %v (took %v)\n", err, time.Since(start))
+	fmt.Println("verdict: no hang")
 }
 
-// --- 模式二：读事务 vs mmap 重映射 ---
+// --- mode 2: read transactions vs mmap remapping ---
 func runRemap(db *bolt.DB) {
 	var (
 		stop    int32
@@ -94,7 +94,7 @@ func runRemap(db *bolt.DB) {
 				if err != nil {
 					continue
 				}
-				time.Sleep(2 * time.Millisecond) // 放大 RLock 持有窗口
+				time.Sleep(2 * time.Millisecond) // widen the RLock holding window
 				tx.Rollback()
 			}
 		}()
@@ -112,7 +112,7 @@ func runRemap(db *bolt.DB) {
 				return b.Put([]byte(fmt.Sprintf("key-%08d", i)), val)
 			})
 			if err != nil {
-				fmt.Println("Update 出错:", err)
+				fmt.Println("Update failed:", err)
 			}
 			atomic.AddInt32(&rounds, 1)
 			time.Sleep(1 * time.Millisecond)
@@ -123,7 +123,7 @@ func runRemap(db *bolt.DB) {
 	deadline := start.Add(time.Duration(*secs) * time.Second)
 	for time.Now().Before(deadline) {
 		time.Sleep(2 * time.Second)
-		fmt.Printf("  已运行 %2.0fs  写入 %d 次\n", time.Since(start).Seconds(), atomic.LoadInt32(&rounds))
+		fmt.Printf("  running %2.0fs, %d writes\n", time.Since(start).Seconds(), atomic.LoadInt32(&rounds))
 	}
 
 	atomic.StoreInt32(&stop, 1)
@@ -131,9 +131,9 @@ func runRemap(db *bolt.DB) {
 	go func() { wg.Wait(); close(done) }()
 	select {
 	case <-done:
-		fmt.Println("结论: 未卡死")
+		fmt.Println("verdict: no hang")
 	case <-time.After(10 * time.Second):
-		fmt.Println("结论: 收尾阶段卡住（疑似死锁）")
+		fmt.Println("verdict: stuck during teardown (suspected deadlock)")
 		os.Exit(3)
 	}
 }
