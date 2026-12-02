@@ -1,60 +1,62 @@
-# grpc#1667 —— `ccBalancerWrapper.subConns` 是一张没有同步的 map
+# grpc#1667 — `ccBalancerWrapper.subConns` Is a Map Without Synchronisation
 
-| 项 | 内容 |
+| Item | Content |
 |---|---|
-| 仓库 | google.golang.org/grpc |
-| 类型 | 非阻塞（数据竞态，`-race` 可判） |
-| buggy | `a62701e4^1`（2017-11-28 之前） |
-| 修复提交 | `a62701e4` · Eliminate data race in ccBalancerWrapper (#1688) |
-| 补丁规模 | `balancer_conn_wrappers.go` +7 行（新增 `ccb.mu sync.RWMutex`） |
-| 探针 | `probe/balancer_subconns_map_probe_test.go`（`package grpc_test`） |
+| Repository | google.golang.org/grpc |
+| Type | non-blocking (data race, judgeable by `-race`) |
+| buggy | `a62701e4^1` (before 2017-11-28) |
+| Fix commit | `a62701e4` · Eliminate data race in ccBalancerWrapper (#1688) |
+| Patch size | `balancer_conn_wrappers.go` +7 lines (adds `ccb.mu sync.RWMutex`) |
+| Probe | `probe/balancer_subconns_map_probe_test.go` (`package grpc_test`) |
 
-## 症状
+## Symptom
 
-`-race` 下报 `mapassign` / `mapaccess` 的数据竞态；不开 `-race` 时表现为偶发的
-`fatal error: concurrent map writes` 或 `concurrent map iteration and map write`，直接杀进程。
+Under `-race` it reports a `mapassign` / `mapaccess` data race; without `-race` it manifests as an occasional
+`fatal error: concurrent map writes` or `concurrent map iteration and map write`, killing the process outright.
 
-## 根因
+## Root Cause
 
-`ccBalancerWrapper.subConns` 这张表有三处访问，**一处都没加锁**（buggy）：
+`ccBalancerWrapper.subConns` is accessed in three places, **not one of them locked** (buggy):
 
-| 位置 | 操作 |
+| Location | Operation |
 |---|---|
-| `watcher()` 的 `case <-ccb.done:` 分支 | `for acbw := range ccb.subConns` —— 读 |
-| `NewSubConn()` | `ccb.subConns[acbw] = struct{}{}` —— 写 |
-| `RemoveSubConn()` | `delete(ccb.subConns, acbw)` —— 写 |
+| `watcher()`'s `case <-ccb.done:` branch | `for acbw := range ccb.subConns` — read |
+| `NewSubConn()` | `ccb.subConns[acbw] = struct{}{}` — write |
+| `RemoveSubConn()` | `delete(ccb.subConns, acbw)` — write |
 
-`NewSubConn`/`RemoveSubConn` 是 balancer 在自己 goroutine 里调的，`watcher` 是 gRPC 内部的
-另一条 goroutine（`ClientConn` 关闭时走遍历分支）。两边没有任何同步，写-写、读-写全是竞态。
+`NewSubConn`/`RemoveSubConn` are called by the balancer on its own goroutine, while `watcher` is another goroutine inside
+gRPC (taking the iteration branch when `ClientConn` closes). There is no synchronisation between the two, so write-write
+and read-write are all races.
 
-修复给 `ccBalancerWrapper` 加了 `mu sync.RWMutex`，三处分别用 `Lock`/`RLock` 包住。
+The fix adds `mu sync.RWMutex` to `ccBalancerWrapper` and wraps the three sites with `Lock`/`RLock` respectively.
 
-## 触发方式
+## Trigger Method
 
-自写 balancer：
+A self-written balancer:
 
-1. `HandleResolvedAddrs` 收到地址后先建 8 个 SubConn，把 map 撑起来；
-2. 起 **4 条 goroutine** 同时对同一个 ClientConn 反复 `NewSubConn` + `RemoveSubConn` —— 并发写同一张 map；
-3. 主 goroutine 等 500ms 后 `cc.Close()`，让 `watcher` 的关闭分支去 `range` 这张表；
-4. 全程 `go test -race`。
+1. `HandleResolvedAddrs` creates 8 SubConns on receiving addresses, populating the map;
+2. start **4 goroutines** hammering `NewSubConn` + `RemoveSubConn` on the same ClientConn concurrently — concurrent writes to one map;
+3. the main goroutine waits 500ms then calls `cc.Close()`, making `watcher`'s close branch `range` over that map;
+4. `go test -race` throughout.
 
-关键是第 2 步用多条 goroutine：单条 goroutine 的读写是串行的，只有并发写才能稳定命中。
+The key is step 2 using several goroutines: a single goroutine's accesses are serial, and only concurrent writes hit
+reliably.
 
-## 判定
+## Verdict
 
-| 侧 | 期望 |
+| Side | Expected |
 |---|---|
-| buggy | RACE（`WARNING: DATA RACE`，写点在 `balancer_conn_wrappers.go` 的 `ccb.subConns[...] = ...`） |
+| buggy | RACE (`WARNING: DATA RACE`, write site at `ccb.subConns[...] = ...` in `balancer_conn_wrappers.go`) |
 | fixed | PASS |
 
-## 实测
+## Measurement
 
-| 侧 | iter1 | iter2 | iter3 | SUMMARY |
+| Side | iter1 | iter2 | iter3 | SUMMARY |
 |---|---|---|---|---|
 | buggy | RACE | RACE | RACE | pass=0 race=3 |
 | fixed | PASS | PASS | PASS | pass=3 race=0 |
 
-竞态栈（`logs/grpc_buggy_iter1.log`）：
+Race stack (`logs/grpc_buggy_iter1.log`):
 
 ```
 WARNING: DATA RACE
@@ -64,13 +66,14 @@ Write at 0x00c42008dc50 by goroutine 12:
   google.golang.org/grpc_test.(*churnBalancer).churn()
 ```
 
-## 备注
+## Note
 
-探针第一版把 `churnBuilder.lb` 写成普通字段、由 `Build()` 在 resolver goroutine 里赋值，
-结果 `-race` 报的是**探针自己**的竞态（`Build()` 写 / 测试读）。改成加锁读之后才拿到目标栈。
-写探针时值得先确认第一条 race 报的是不是被测代码。
+The probe's first version had `churnBuilder.lb` as a plain field assigned by `Build()` in the resolver goroutine, and
+`-race` reported **the probe's own** race (`Build()` writing / the test reading). Only after switching to a locked read
+did the target stack appear. When writing a probe it is worth checking whether the first race report is about the code
+under test.
 
-## 证据
+## Evidence
 
-- `logs/`：`summary.txt`、`env.txt`、两侧各 3 份原始输出 + `*_last.log`
-- 重跑：`bash run.sh`
+- `logs/`: `summary.txt`, `env.txt`, 3 raw outputs per side + `*_last.log`
+- Re-run: `bash run.sh`

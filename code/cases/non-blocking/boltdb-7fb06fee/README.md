@@ -1,19 +1,19 @@
-# boltdb@7fb06fee · 读事务共享 meta 页指针
+# boltdb@7fb06fee · Read Transactions Share the Meta Page Pointer
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 分类 | **non-blocking**（数据竞争，表现为 panic / 断言失败） |
-| 仓库 | `github.com/boltdb/bolt` |
-| buggy 提交 | `7fb06fee^` |
-| 修复提交 | `7fb06fee` |
-| 触发用例 | `TestParallelTransactions`（该 commit 的 Makefile 自带 `go test -v -race -test.run=Parallel`） |
-| 判定 | buggy **失败率 80%~100%** / fixed **失败率 0%~10%**（各 10 次 × 3 轮） |
-| 负责 | 李振炜 1240012318 |
+| Class | **non-blocking** (data race, manifesting as panic / assertion failure) |
+| Repository | `github.com/boltdb/bolt` |
+| buggy commit | `7fb06fee^` |
+| Fix commit | `7fb06fee` |
+| Trigger test | `TestParallelTransactions` (that commit's Makefile ships `go test -v -race -test.run=Parallel`) |
+| Verdict | buggy **failure rate 80%–100%** / fixed **failure rate 0%–10%** (10 runs × 3 rounds each) |
+| Owner | Li Zhenwei 1240012318 |
 
-## 症状
+## Symptom
 
-读事务直接引用 `db.meta`（共享），写事务修改 `meta.txnid` 时发生竞争，并发读会读到
-撕裂的页面，表现为 `invalid page type: meta` panic 或断言失败：
+Read transactions reference `db.meta` directly (shared), so they race with a write transaction modifying `meta.txnid`,
+and a concurrent read can see a torn page — surfacing as an `invalid page type: meta` panic or an assertion failure:
 
 ```
 github.com/boltdb/bolt.(*Cursor).search(...)   cursor.go:118
@@ -23,38 +23,40 @@ exit status 2
 FAIL	github.com/boltdb/bolt	1.279s
 ```
 
-修复让 `Transaction.init` 复制一份 meta，每个事务持有独立副本。**不是死锁**：进程
-总是跑完并退出，只是中间崩了，归 non-blocking。
+The fix makes `Transaction.init` copy the meta so each transaction holds its own copy. **Not a deadlock**: the process
+always runs to completion and exits; it just crashes in the middle, hence non-blocking.
 
-## 判定口径：看两侧的相对差异，不看单次结果
+## Verdict Criteria: Look at the Relative Difference Between Sides, Not a Single Run
 
-并发 bug 单跑一次会抽到偶然通过的那一侧，所以固定用 10 次统计的失败构成：
+A concurrency bug can, on a single run, land on the side that happens to pass, so the failure composition of 10 runs is
+fixed as the measure:
 
-| 轮次 | buggy 通过数 | fixed 通过数 |
+| Round | buggy passes | fixed passes |
 |---|---|---|
-| 第 1 次 | 0/10 | 9/10 |
-| 第 2 次 | 0/10 | 9/10 |
-| 第 3 次 | 2/10 | 10/10 |
+| 1 | 0/10 | 9/10 |
+| 2 | 0/10 | 9/10 |
+| 3 | 2/10 | 10/10 |
 
-buggy 失败构成：panic 1~2 次 + 断言失败 6~9 次。80% vs 0% 两段不重叠，判定成立。
+buggy's failure composition: 1–2 panics + 6–9 assertion failures. 80% vs 0% — the two ranges do not overlap, so the
+verdict holds.
 
-另有一处**与 bolt 无关**的干扰：测试本身不稳，多个 reader goroutine 并发调
-`t.FailNow()` 会在 `testing.(*common).FailNow()` 上产生竞争，且 `local := current`
-只复制了 slice header。所以不取单次 PASS/FAIL 作判据。
+There is also interference **unrelated to bolt**: the test itself is unstable, since multiple reader goroutines calling
+`t.FailNow()` concurrently race inside `testing.(*common).FailNow()`, and `local := current` copies only the slice header.
+So a single PASS/FAIL is not used as the criterion.
 
-## 证据
+## Evidence
 
-- `logs/boltdb_7fb06_buggy.log`：buggy 侧 panic 栈
-- `logs/boltdb_7fb06_buggy_last.log`、`logs/boltdb_7fb06_fixed_last.log`：两侧最后一次完整输出
-- `shots/boltdb7fb06_run4.png`：终端截图
+- `logs/boltdb_7fb06_buggy.log`: the buggy side's panic stack
+- `logs/boltdb_7fb06_buggy_last.log`, `logs/boltdb_7fb06_fixed_last.log`: each side's final complete output
+- `shots/boltdb7fb06_run4.png`: terminal screenshot
 
-## 重跑
+## Re-run
 
-Go 1.10.8 + GOPATH 模式：
+Go 1.10.8 + GOPATH mode:
 
 ```bash
 cd $GOPATH/src/github.com/boltdb/bolt
-go test -v -run=Parallel -count=1        # 或 -race
+go test -v -run=Parallel -count=1        # or -race
 ```
 
-完整的三轮统计脚本见 `code/harness/08_repro_boltdb.sh`。
+The full three-round statistics script is `code/harness/08_repro_boltdb.sh`.

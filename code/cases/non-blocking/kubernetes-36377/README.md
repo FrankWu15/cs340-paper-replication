@@ -1,82 +1,82 @@
-# kubernetes#36377 —— store 返回共享指针，reconcile 直接改
+# kubernetes#36377 — The Store Returns a Shared Pointer and reconcile Mutates It Directly
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 类型 | non-blocking / shared_memory |
-| 修复 commit | `647b826d697abdc50aa4808fa21604c9f6fe80a4` |
-| 形态 | minimal（复刻 GetByKey → 原地修改的路径） |
-| 判定 | buggy 3/3 BUG，fixed 0/3 |
+| Type | non-blocking / shared_memory |
+| Fix commit | `647b826d697abdc50aa4808fa21604c9f6fe80a4` |
+| Form | minimal (replicating the GetByKey → in-place mutation path) |
+| Verdict | buggy 3/3 BUG, fixed 0/3 |
 
-## 1. 症状
+## 1 Symptom
 
-namespace controller 的 reconcile 与其他读者并发访问同一个 `Namespace` 对象，
-数据竞争；极端情况下触发 `fatal error: concurrent map read and map write`。
+The namespace controller's reconcile touches the same `Namespace` object concurrently with other readers, a data race;
+in the extreme it triggers `fatal error: concurrent map read and map write`.
 
-## 2. 机理
+## 2 Mechanism
 
-`federation/pkg/federation-controller/namespace/namespace_controller.go`：
+`federation/pkg/federation-controller/namespace/namespace_controller.go`:
 
 ```go
 baseNamespaceObj, exist, err := nc.namespaceInformerStore.GetByKey(namespace)
 baseNamespace := baseNamespaceObj.(*api_v1.Namespace)
 if baseNamespace.DeletionTimestamp != nil {
-    if err := nc.delete(baseNamespace); err != nil {   // 改的是 store 内部对象
+    if err := nc.delete(baseNamespace); err != nil {   // mutating the store's internal object
 ```
 
-`GetByKey` 的锁只保护「取指针」这一步，返回的指针指向 informer store 内部的
-那个对象。reconcile 之后对它的任何写（annotations、finalizer、deletionTimestamp）
-都直接落到共享对象上，与同时读它的其他协程构成数据竞争。
+`GetByKey`'s lock protects only "fetch the pointer" — the returned pointer aims at the object inside the informer store.
+Any write afterwards in reconcile (annotations, finalizer, deletionTimestamp) lands directly on the shared object,
+racing with other goroutines reading it concurrently.
 
-## 3. 修复
+## 3 Fix
 
-补丁在拿到对象后先 `DeepCopy`，只改副本：
+The patch `DeepCopy`s the object first and mutates only the copy:
 
 ```go
 namespaceObj, err := conversion.NewCloner().DeepCopy(namespaceObjFromStore)
 baseNamespace, ok := namespaceObj.(*api_v1.Namespace)
 ```
 
-## 4. 判定口径
+## 4 Verdict Criteria
 
-两个 goroutine 各跑 10 万次：一个反复 `GetByKey` 后读 `Annotations` 长度，
-一个反复 reconcile。结束后检查 store 内部对象的 annotations 个数：
+Two goroutines each run 100,000 iterations: one repeatedly does `GetByKey` then reads the `Annotations` length, the other
+repeatedly reconciles. Afterwards the number of annotations on the store's internal object is checked:
 
-- 仍为 1 → `VERDICT: OK`
-- 被改写 → `VERDICT: BUG`（退出码 3）
+- still 1 → `VERDICT: OK`
+- rewritten → `VERDICT: BUG` (exit code 3)
 
-原记录（2026-11-21）没有用 `-race`（本机 Windows 不可用），而是用「共享对象是否被污染」这个不变量判定。
-2026-11-25 已在 Linux 虚拟机上补跑检测器，见第 7 节。
+The original record (2026-11-21) did not use `-race` (unavailable on this Windows machine) but judged by the invariant
+"is the shared object polluted". On 2026-11-25 a detector run was added on a Linux VM, see section 7.
 
-## 5. 实测
+## 5 Measurement
 
-buggy 3/3 显示 `annotations 从 1 个变成 2 个`；fixed 3/3 保持 1 个。
-buggy 未触发 runtime 的 map 并发致命错误，说明本机调度下先命中的是不变量违反而非 map 检测。
+buggy 3/3 shows `annotations goes from 1 to 2`; fixed 3/3 keeps 1. buggy never triggered the runtime's map concurrency
+fatal error, so under this machine's scheduling the invariant violation was hit before the map check.
 
-## 6. 怎么重跑
+## 6 How to Re-run
 
 ```bash
 bash run.sh
 ```
 
-## 7. 竞争检测（2026-11-25，Ubuntu 18.04 虚拟机）
+## 7 Race Detection (2026-11-25, Ubuntu 18.04 VM)
 
-本机 Windows 上 `-race` 不可用（缺 race 运行时 DLL），2026-11-25 在虚拟机
-`ubuntu1804-p4`（Ubuntu 18.04.6 / go1.27.3 / gcc 7.5 / 4 核）上补跑：
+`-race` is unavailable on this Windows machine (missing race runtime DLL), so on 2026-11-25 a supplementary run was made
+on the VM `ubuntu1804-p4` (Ubuntu 18.04.6 / go1.27.3 / gcc 7.5 / 4 cores):
 
-| 段 | 设置 | 结果 |
+| Segment | Setting | Result |
 |---|---|---|
-| 不变量 | 不带 `-race`，10 轮/侧 | buggy 10/10 BUG（annotations 1→2），fixed 0/10 |
-| 竞争检测 | `-race`，100 轮/侧，`GORACE=halt_on_error=1` | **buggy 100/100，首次命中第 1 轮**；fixed 0/100 |
+| Invariant | no `-race`, 10 rounds per side | buggy 10/10 BUG (annotations 1→2), fixed 0/10 |
+| Race detection | `-race`, 100 rounds per side, `GORACE=halt_on_error=1` | **buggy 100/100, first hit on round 1**; fixed 0/100 |
 
-竞争点落在机制本身，不是旁支的偶然竞争：
+The race point falls on the mechanism itself, not an incidental race elsewhere:
 
 ```text
 Read  at 0x... by goroutine 8:  main.main.func1()  buggy/main.go:71   len(obj.Annotations)
 Write at 0x... by goroutine 9:  main.reconcile()   buggy/main.go:57   ns.Annotations[...] = "true"
 ```
 
-fixed 侧 0/100，说明检测器报的确实是 DeepCopy 消除掉的那处访问。原始报告见
-`logs/vm-1125/race/sample_buggy.log`。
+The fixed side is 0/100, showing the detector really reports the access that DeepCopy removes. The raw report is in
+`logs/vm-1125/race/sample_buggy.log`.
 
-重跑：`CASES=kubernetes-36377 RUNS=10 RACE_RUNS=100 bash ../run_race.sh`
-汇总见 `results/vm-1125.txt`。
+Re-run: `CASES=kubernetes-36377 RUNS=10 RACE_RUNS=100 bash ../run_race.sh`
+Summary in `results/vm-1125.txt`.

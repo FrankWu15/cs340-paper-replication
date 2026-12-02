@@ -1,20 +1,20 @@
-# cockroachdb#17112 —— 锁内决策、锁外读文件列表
+# cockroachdb#17112 — Decide Inside the Lock, Read the File List Outside
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 类型 | non-blocking / shared_memory |
-| 修复 commit | `d5a604c99d9e9741f7f2242de204abde1b47c2d9` |
-| 形态 | minimal（复刻 checkpoint 的 check-then-use） |
-| 判定 | buggy 3/3 BUG（约 210 次 / 2s），fixed 0/3 |
+| Type | non-blocking / shared_memory |
+| Fix commit | `d5a604c99d9e9741f7f2242de204abde1b47c2d9` |
+| Form | minimal (replicating checkpoint's check-then-use) |
+| Verdict | buggy 3/3 BUG (about 210 violations / 2s), fixed 0/3 |
 
-## 1. 症状
+## 1 Symptom
 
-backup 的 checkpoint 保存下来的文件列表，与「决定要 checkpoint 那一刻」的
-文件集合不一致；同时 `mu.files` 在锁外被读，与导出协程的 append 构成数据竞争。
+The file list a backup checkpoint stores does not match the set of files at "the moment the checkpoint was decided"; at
+the same time `mu.files` is read outside the lock, forming a data race with the export goroutines' appends.
 
-## 2. 机理
+## 2 Mechanism
 
-`pkg/ccl/sqlccl/backup.go`：
+`pkg/ccl/sqlccl/backup.go`:
 
 ```go
 doCheckpoint := timeutil.Since(mu.lastCheckpoint) > backupCheckpointInterval
@@ -23,16 +23,17 @@ mu.Unlock()
 ... jobLogger.JobID() ...
 if doCheckpoint {
     desc.Lock()
-    desc.Files = append(backupFileDescriptors(nil), mu.files...)  // ← 锁外读 mu.files
+    desc.Files = append(backupFileDescriptors(nil), mu.files...)  // ← reads mu.files outside the lock
 }
 ```
 
-决策用的是锁内时刻的文件数，真正拷贝时 `mu.files` 已经被其他导出协程追加过。
-这是典型的 check-then-use：快照与决策点脱节，且读共享 slice 未加锁。
+The decision uses the file count at the in-lock moment, while by the time of the actual copy `mu.files` has already been
+appended to by other export goroutines. This is textbook check-then-use: the snapshot is divorced from the decision
+point, and the shared slice is read unlocked.
 
-## 3. 修复
+## 3 Fix
 
-补丁把拷贝挪进锁内，锁外只用局部快照：
+The patch moves the copy inside the lock and only uses a local snapshot outside:
 
 ```go
 s.mu.Lock()
@@ -45,49 +46,49 @@ s.mu.Unlock()
 if checkpointFiles != nil { desc.Files = checkpointFiles }
 ```
 
-## 4. 判定口径
+## 4 Verdict Criteria
 
-8 个导出协程持续 append；主协程 2 秒内反复 checkpoint。
-每次 checkpoint 比较「拷贝到的长度」与「锁内决策时刻看到的长度」：
+8 export goroutines keep appending; the main goroutine checkpoints repeatedly for 2 seconds. Each checkpoint compares
+"the length copied" with "the length seen at the in-lock decision moment":
 
-- 两者不等 → 记一次违规
-- 违规 > 0 → `VERDICT: BUG`（退出码 3）
+- the two differ → record one violation
+- violations > 0 → `VERDICT: BUG` (exit code 3)
 
-不用 `-race` 的原因同 k8s#36377：本机 race 运行时不可用；这里用可观测的
-check-then-use 不一致替代。
+The reason for not using `-race` is the same as k8s#36377: the race runtime is unavailable on this machine, so an
+observable check-then-use inconsistency stands in for it.
 
-## 5. 实测
+## 5 Measurement
 
-buggy 三轮分别违规 212、208、218 次（2 秒窗口，决策时刻约 520 万个文件）；
-fixed 三轮均 0 次。
+buggy's three rounds violate 212, 208 and 218 times respectively (2-second window, about 5.2M files at the decision
+moment); fixed is 0 in all three rounds.
 
-## 6. 怎么重跑
+## 6 How to Re-run
 
 ```bash
 bash run.sh
 ```
 
-单文件、无外部依赖；跑满 2 秒后自行结束。
+Single file, no external dependencies; it ends by itself after running the full 2 seconds.
 
-## 7. 竞争检测（2026-11-25，Ubuntu 18.04 虚拟机）
+## 7 Race Detection (2026-11-25, Ubuntu 18.04 VM)
 
-本机 Windows 上 `-race` 不可用（缺 race 运行时 DLL），2026-11-25 在虚拟机
-`ubuntu1804-p4`（Ubuntu 18.04.6 / go1.27.3 / gcc 7.5 / 4 核）上补跑：
+`-race` is unavailable on this Windows machine (missing race runtime DLL), so on 2026-11-25 a supplementary run was made
+on the VM `ubuntu1804-p4` (Ubuntu 18.04.6 / go1.27.3 / gcc 7.5 / 4 cores):
 
-| 段 | 设置 | 结果 |
+| Segment | Setting | Result |
 |---|---|---|
-| 不变量 | 不带 `-race`，10 轮/侧 | buggy 10/10 BUG（2 秒内违规 100~169 次），fixed 0/10 |
-| 竞争检测 | `-race`，100 轮/侧，`GORACE=halt_on_error=1` | **buggy 100/100，首次命中第 1 轮**；fixed 0/100 |
+| Invariant | no `-race`, 10 rounds per side | buggy 10/10 BUG (100–169 violations within 2s), fixed 0/10 |
+| Race detection | `-race`, 100 rounds per side, `GORACE=halt_on_error=1` | **buggy 100/100, first hit on round 1**; fixed 0/100 |
 
-竞争点就是「锁内决策、锁外读文件列表」这条机制本身：
+The race point is precisely the mechanism "decide inside the lock, read the file list outside":
 
 ```text
 Write at 0x... by goroutine 11:  main.(*backupState).exportFile()  buggy/main.go:41  s.files = append(...)
 Read  at 0x... by main goroutine: main.(*backupState).checkpoint() buggy/main.go:62  append(nil, s.files...)
 ```
 
-不变量违背与竞争报告指向同一处；fixed 侧 0/100，两者互为印证。原始报告见
-`logs/vm-1125/race/sample_buggy.log`。
+The invariant violation and the race report point at the same spot, and the fixed side is 0/100 — the two corroborate each
+other. The raw report is in `logs/vm-1125/race/sample_buggy.log`.
 
-重跑：`CASES=cockroachdb-17112 RUNS=10 RACE_RUNS=100 bash ../run_race.sh`
-汇总见 `results/vm-1125.txt`。
+Re-run: `CASES=cockroachdb-17112 RUNS=10 RACE_RUNS=100 bash ../run_race.sh`
+Summary in `results/vm-1125.txt`.

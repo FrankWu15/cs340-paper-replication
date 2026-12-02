@@ -1,58 +1,60 @@
-# grpc#1459 —— client keepalive 唤醒令牌不复位，后续 RPC 死锁
+# grpc#1459 — Client Keepalive Wake Token Is Not Restored, Later RPCs Deadlock
 
-| 项 | 内容 |
+| Item | Content |
 |---|---|
-| 仓库 | google.golang.org/grpc |
-| 类型 | 阻塞（deadlock） |
-| buggy | `c29d6389^1`（2017-08-25 之前） |
-| 修复提交 | `c29d6389` · transport: Fix deadlock in client keepalive. (#1460) |
-| 补丁规模 | `transport/http2_client.go` +4 行 |
-| 探针 | `probe/keepalive_awaken_probe_test.go`（`package grpc_test`，放仓库根目录） |
+| Repository | google.golang.org/grpc |
+| Type | blocking (deadlock) |
+| buggy | `c29d6389^1` (before 2017-08-25) |
+| Fix commit | `c29d6389` · transport: Fix deadlock in client keepalive. (#1460) |
+| Patch size | `transport/http2_client.go` +4 lines |
+| Probe | `probe/keepalive_awaken_probe_test.go` (`package grpc_test`, placed at the repository root) |
 
-## 症状
+## Symptom
 
-连接空闲一段时间后，新的 RPC 永久不返回；`context` 的 deadline 也救不回来，进程只能被外部
-超时杀掉。已建立的连接看起来是好的（TCP 没断、`ClientConn` 还是 READY）。
+After the connection has been idle for a while, new RPCs never return; a `context` deadline cannot rescue them either
+and only an external timeout can kill the process. The established connection looks fine (TCP unbroken, `ClientConn`
+still READY).
 
-## 根因
+## Root Cause
 
-`awakenKeepalive` 是容量 1 的"门铃"，语义上必须**在 keepalive 协程睡着时保持可写**：
+`awakenKeepalive` is a capacity-1 "doorbell" that semantically **must stay writable while the keepalive goroutine sleeps**:
 
 ```
-newHTTP2Client:  t.awakenKeepalive <- struct{}{}      // 先塞满，平时不可写
-keepalive():     <-t.awakenKeepalive                  // dormant 时把门铃清空（在持 t.mu 的情况下）
-                 select { case <-t.awakenKeepalive: } // 等新流来按门铃
-NewStream():     case t.awakenKeepalive <- struct{}{}: // 0→1 时按门铃，然后发 PING
+newHTTP2Client:  t.awakenKeepalive <- struct{}{}      // fill it first, normally unwritable
+keepalive():     <-t.awakenKeepalive                  // clear the bell when dormant (holding t.mu)
+                 select { case <-t.awakenKeepalive: } // wait for a new stream to ring
+NewStream():     case t.awakenKeepalive <- struct{}{}: // ring on 0→1, then send PING
 ```
 
-buggy 版本按完门铃没有把令牌补回去，于是门铃状态变成"空"。等这一轮 PING 结束、连接再次空闲，
-keepalive 协程进入 dormant 分支执行 `<-t.awakenKeepalive` 时会**永远阻塞，而且这时它手里还攥着 `t.mu`**。
-之后任何 `NewStream` 都要先抢 `t.mu`，于是一起卡死。
+The buggy version does not put the token back after ringing, so the doorbell becomes "empty". Once this PING round ends
+and the connection goes idle again, the keepalive goroutine enters the dormant branch and **blocks forever on
+`<-t.awakenKeepalive` — while still holding `t.mu`**. Every later `NewStream` must take `t.mu` first, so everything
+deadlocks together.
 
-修复就是那 4 行：按完门铃后再补一个令牌，让门铃重新变成不可写。
+The fix is those 4 lines: after ringing, add one token back so the doorbell is unwritable again.
 
-## 触发方式
+## Trigger Method
 
-1. `grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 100ms, Timeout: 100ms})`，把 keepalive 周期压到毫秒级；
-2. 发一次 RPC，让 `activeStreams` 从 0 变 1，唤醒 keepalive；
-3. 之后连续发 RPC：第 2 次还能过（此时 keepalive 还在等 PING 的 Timer），**第 3 次开始**卡在 `NewStream` 的 `t.mu.Lock`；
-4. 探针一共发 4 次，每次间隔 700ms，不设看门狗——直接让 `go test -timeout` 把卡住的进程杀掉，栈就是证据。
+1. `grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 100ms, Timeout: 100ms})`, compressing the keepalive period to milliseconds;
+2. send one RPC so `activeStreams` goes from 0 to 1 and wakes keepalive;
+3. then send RPCs consecutively: the 2nd still passes (keepalive is still waiting on the PING timer), and **from the 3rd on** they stall at `t.mu.Lock` in `NewStream`;
+4. the probe sends 4 RPCs in total, 700ms apart, with no watchdog — `go test -timeout` simply kills the stuck process, and the stacks are the evidence.
 
-## 判定
+## Verdict
 
-| 侧 | 期望 | 说明 |
+| Side | Expected | Note |
 |---|---|---|
-| buggy | TIMEOUT | `go test` 30s 不返回，栈里有 `NewStream → sync.Mutex.Lock` 与 `keepalive` 的 `chan receive` |
-| fixed | PASS | 4 次 RPC 全部返回 |
+| buggy | TIMEOUT | `go test` does not return within 30s; stacks contain `NewStream → sync.Mutex.Lock` and `keepalive`'s `chan receive` |
+| fixed | PASS | all 4 RPCs return |
 
-## 实测
+## Measurement
 
-| 侧 | iter1 | iter2 | iter3 | SUMMARY |
+| Side | iter1 | iter2 | iter3 | SUMMARY |
 |---|---|---|---|---|
 | buggy | TIMEOUT | TIMEOUT | TIMEOUT | pass=0 timeout=3 |
 | fixed | PASS | PASS | PASS | pass=3 timeout=0 |
 
-崩溃现场（`logs/grpc_buggy_last.log`）：
+Crash site (`logs/grpc_buggy_last.log`):
 
 ```
 goroutine ... [semacquire]
@@ -63,9 +65,9 @@ goroutine 14 [chan receive]:
 google.golang.org/grpc/transport.(*http2Client).keepalive      transport/http2_client.go:1308
 ```
 
-两条栈指向同一把互斥锁，正是上面说的"keepalive 持锁阻塞、NewStream 抢锁"。
+Both stacks point at the same mutex, exactly the "keepalive blocks holding the lock, NewStream fights for it" case above.
 
-## 证据
+## Evidence
 
-- `logs/`：`summary.txt`、`env.txt`、两侧各 3 份原始输出 + `*_last.log`
-- 重跑：`bash run.sh`
+- `logs/`: `summary.txt`, `env.txt`, 3 raw outputs per side + `*_last.log`
+- Re-run: `bash run.sh`

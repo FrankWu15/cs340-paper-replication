@@ -1,79 +1,80 @@
-# boltdb#341 · Close 不等待未完成的写事务
+# boltdb#341 · Close Does Not Wait for an Unfinished Write Transaction
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 分类 | **non-blocking**（关闭时序竞争） |
-| 仓库 | `github.com/boltdb/bolt` |
-| buggy 提交 | `55af28c19cd84431e1f3c5b132a07c1deecff10b` |
-| 修复提交 | `c69cb102`（merge PR #377），实际改动为 `e929eba`（"Wait for pending tx on close."） |
-| 检测手段 | 时序观测 + 崩溃（SIGSEGV / panic） |
-| 判定 | buggy **崩溃** / fixed **Close 阻塞到事务结束后正常提交** |
-| 负责 | 李振炜 1240012318、许汝轩 1240011357（两人各自独立复现，本目录合并） |
+| Class | **non-blocking** (close timing race) |
+| Repository | `github.com/boltdb/bolt` |
+| buggy commit | `55af28c19cd84431e1f3c5b132a07c1deecff10b` |
+| Fix commit | `c69cb102` (merge PR #377), the actual change being `e929eba` ("Wait for pending tx on close.") |
+| Detection | timing observation + crash (SIGSEGV / panic) |
+| Verdict | buggy **crashes** / fixed **Close blocks until the transaction ends, then commits normally** |
+| Owner | Li Zhenwei 1240012318, Xu Ruxuan 1240011357 (each reproduced independently; merged in this directory) |
 
-## 症状
+## Symptom
 
-buggy 的 `Close()` 只拿 `metalock` 就往下走，而 `metalock` 只保护 meta 页、并不排斥
-正在进行的事务：
+The buggy `Close()` proceeds having taken only `metalock`, and `metalock` protects just the meta page — it does not
+exclude a transaction in progress:
 
 ```go
 func (db *DB) Close() error {
 	db.metalock.Lock()
 	defer db.metalock.Unlock()
-	return db.close()          // opened=false、freelist=nil、munmap、关文件
+	return db.close()          // opened=false, freelist=nil, munmap, close files
 }
 ```
 
-写事务还在跑，`Close()` 照样把 freelist 置空、把数据区 unmap、把 fd 关掉；写事务
-随后 `Commit()` 访问这些结构就拿到失效状态。修复让 `Close()` 额外获取写锁与 mmap
-读锁，等写事务结束。
+With a write transaction still running, `Close()` happily nils the freelist, unmaps the data region and closes the fd;
+the write transaction's later `Commit()` then sees these structures in an invalid state. The fix makes `Close()`
+additionally take the write lock and the mmap read lock, waiting for the write transaction to finish.
 
-**注意不是死锁**：没有人被永久阻塞，进程是在 `Commit` 里崩掉的，所以归 non-blocking。
+**Note this is not a deadlock**: nobody is blocked forever; the process crashes inside `Commit`, hence non-blocking.
 
-## 判定口径
+## Verdict Criteria
 
-两位成员的现象一致，崩溃位置不同（buggy 侧两种都出现过）：
+Both members observed the same behaviour with different crash sites (both occurred on the buggy side):
 
-| 来源 | buggy | fixed |
+| Source | buggy | fixed |
 |---|---|---|
-| 李振炜（独立探针，Go 1.10.8） | `Close()` 0ms 返回，`Commit` SIGSEGV（`db.go:603` → `tx.go:162`） | `Close()` 阻塞 159~168ms，`Commit` 成功 |
-| 许汝轩（`main.go`，Go 1.6.4） | `Close` 35.92µs 返回，随后 `Commit` panic（`bucket.go:692`，崩在 `Bytes()` 里） | `Close` 阻塞 55.24ms，`Commit` 成功 |
+| Li Zhenwei (independent probe, Go 1.10.8) | `Close()` returns in 0ms, `Commit` SIGSEGV (`db.go:603` → `tx.go:162`) | `Close()` blocks 159–168ms, `Commit` succeeds |
+| Xu Ruxuan (`main.go`, Go 1.6.4) | `Close` returns in 35.92µs, then `Commit` panics (`bucket.go:692`, inside `Bytes()`) | `Close` blocks 55.24ms, `Commit` succeeds |
 
-## 证据
+## Evidence
 
-| 来源 | 路径 |
+| Source | Path |
 |---|---|
-| 李振炜 | `logs/boltdb_341_buggy.log`（`VERDICT=BUG close_returned_early closeMs=0`）、`logs/boltdb_341_fixed.log`、`logs/boltdb_341_sigsegv_evidence.log`、`shots/boltdb341_{buggy,fixed}.png` |
-| 许汝轩 | `logs/b2_buggy.log`、`logs/b2_fixed.log`、`code/main.go`、`code/README-upstream.md` |
-| `-race` 补测（2026-11-28） | `logs/vm-1128/`（`SUMMARY.md`、`boltdb341.csv`、`boltdb341C.csv`、18 个运行日志）、`scripts/run_341_race.sh`、`scripts/run_341_race_C.sh` |
-| 修复补丁 | `patches/02-close-race.patch` |
+| Li Zhenwei | `logs/boltdb_341_buggy.log` (`VERDICT=BUG close_returned_early closeMs=0`), `logs/boltdb_341_fixed.log`, `logs/boltdb_341_sigsegv_evidence.log`, `shots/boltdb341_{buggy,fixed}.png` |
+| Xu Ruxuan | `logs/b2_buggy.log`, `logs/b2_fixed.log`, `code/main.go`, `code/README-upstream.md` |
+| `-race` re-measurement (2026-11-28) | `logs/vm-1128/` (`SUMMARY.md`, `boltdb341.csv`, `boltdb341C.csv`, 18 run logs), `scripts/run_341_race.sh`, `scripts/run_341_race_C.sh` |
+| Fix patch | `patches/02-close-race.patch` |
 
-## 踩过的坑：补丁自带的测试是无效的
+## A Pit Already Hit: the Patch's Own Test Is Ineffective
 
-`TestDB.Close()` 里的 `db` 是 `*TestDB`（包装类型），调用的是 `TestDB.Close()` →
-`MustCheck()` → 开一个写事务，卡在 `rwlock` 上；`bolt.DB.Close()` 一次都没被执行到。
-同名方法静默劫持了调用。所以这条必须用独立探针判，不能用官方测试。
+`db` inside `TestDB.Close()` is a `*TestDB` (a wrapper type), so the call goes to `TestDB.Close()` → `MustCheck()` → open
+a write transaction, and stalls on `rwlock`; `bolt.DB.Close()` is never executed once. A method of the same name silently
+hijacked the call. So this case must be judged with an independent probe, not the official test.
 
-## `-race` 实测（2026-11-28 · VM，给 Table 12 补证据）
+## `-race` Measurement (2026-11-28 · VM, adding evidence for Table 12)
 
-三套探针 × 两侧 × 3 轮 = 18 次运行，**0 条 `WARNING: DATA RACE`**（go1.10.8，buggy `55af28c` / fixed `c69cb102`）。
+Three probe sets × two sides × 3 rounds = 18 runs, **0 `WARNING: DATA RACE`** (go1.10.8, buggy `55af28c` / fixed
+`c69cb102`).
 
-| 探针 | buggy | fixed |
+| Probe | buggy | fixed |
 |---|---|---|
-| A 原样（不 Commit） | `VERDICT=BUG close_returned_early closeMs=0` ×3 | `VERDICT=OK close_waited closeMs=160` ×3 |
-| B 并发 Put + Close | `puts≈97–100 万`，**不崩** ×3 | `puts≈109–136 万` ×3 |
-| C Close 后继续 Commit | **SIGSEGV ×3** | `COMMIT_OK` + `CLOSE_DONE` ×3 |
+| A as-is (no Commit) | `VERDICT=BUG close_returned_early closeMs=0` ×3 | `VERDICT=OK close_waited closeMs=160` ×3 |
+| B concurrent Put + Close | `puts≈0.97–1.00M`, **no crash** ×3 | `puts≈1.09–1.36M` ×3 |
+| C keep Committing after Close | **SIGSEGV ×3** | `COMMIT_OK` + `CLOSE_DONE` ×3 |
 
-- **探针 B 是必要的反例**："并发"不等于"触雷"——bolt 的 `Put` 只写事务内存里的 node，`Commit` 才落 mmap；
-- **探针 C 才是真路径**：崩溃栈 `Tx.Commit → Bucket.spill → Cursor.search → Bucket.pageNode`（`bucket.go:692`）；
-- **`-race` 看不见它**：这是对象生命周期 / `munmap` 问题，不在 TSan 的定义域，而且进程先 SIGSEGV，来不及出报告。
+- **Probe B is the necessary counter-example**: "concurrent" is not "triggering" — bolt's `Put` writes only to the transaction's in-memory nodes, and only `Commit` lands in the mmap;
+- **Probe C is the real path**: crash stack `Tx.Commit → Bucket.spill → Cursor.search → Bucket.pageNode` (`bucket.go:692`);
+- **`-race` cannot see it**: this is an object-lifetime / `munmap` problem outside TSan's domain, and the process SIGSEGVs before any report could be produced.
 
-**结论：Table 12 记「实测、未检出」（0 / 9 轮）**；本 case 的复现凭据是"Close 提前返回 / Commit SIGSEGV"，与检测器无关。
+**Conclusion: Table 12 records "measured, not detected" (0 / 9 rounds)**; this case's reproduction evidence is "Close returns early / Commit SIGSEGV", independent of the detector.
 
-证据在 `logs/vm-1128/`（`SUMMARY.md`、两份 CSV、18 个日志），探针与驱动脚本在 `scripts/`。
+Evidence is in `logs/vm-1128/` (`SUMMARY.md`, the two CSVs, 18 logs), probes and driver scripts in `scripts/`.
 
-## 重跑
+## Re-run
 
-- 李振炜那套：`code/harness/08_repro_boltdb.sh`（Go 1.10.8 + GOPATH，探针写在 `$GOPATH/src/boltprobe`）
-- 许汝轩那套：Go 1.6.4，`code/main.go` 直接 `go run`，两个版本的源码快照各放一个独立 GOPATH
+- Li Zhenwei's setup: `code/harness/08_repro_boltdb.sh` (Go 1.10.8 + GOPATH, probe written under `$GOPATH/src/boltprobe`)
+- Xu Ruxuan's setup: Go 1.6.4, `code/main.go` run directly with `go run`, each version's source snapshot in its own GOPATH
 
-细节见 `code/README-upstream.md` 与 `report/appendix/xu-1357-report.md`。
+Details in `code/README-upstream.md` and `report/appendix/xu-1357-report.md`.

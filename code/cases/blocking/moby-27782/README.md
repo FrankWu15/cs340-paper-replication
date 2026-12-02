@@ -1,66 +1,67 @@
-# docker#27782 —— 关闭后仍强行送达最后一条消息
+# docker#27782 — Forcing the Last Message Through After Close
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 类型 | blocking / message_passing |
-| 修复 commit | `a69a59ffc7e3d028a72d1195c2c1535f447eaa84` |
-| 形态 | minimal（复刻 followLogs 的关闭时序） |
-| 判定 | buggy 3/3 DEADLOCK，fixed 0/3 |
+| Type | blocking / message_passing |
+| Fix commit | `a69a59ffc7e3d028a72d1195c2c1535f447eaa84` |
+| Form | minimal (replicating followLogs' close timing) |
+| Verdict | buggy 3/3 DEADLOCK, fixed 0/3 |
 
-## 1. 症状
+## 1 Symptom
 
-`docker logs --follow` 的客户端断开后，daemon 里负责跟随日志的协程不退出，
-fsnotify watcher 一直挂着，反复 attach 会累积。
+After the `docker logs --follow` client disconnects, the daemon goroutine following the log does not exit, the fsnotify
+watcher stays attached, and repeated attaches accumulate.
 
-## 2. 机理
+## 2 Mechanism
 
-`daemon/logger/jsonfilelog/read.go` 的 `followLogs` 在发送消息时：
+`followLogs` in `daemon/logger/jsonfilelog/read.go` does this when sending a message:
 
 ```go
 select {
 case logWatcher.Msg <- msg:
 case <-logWatcher.WatchClose():
-    logWatcher.Msg <- msg   // 关闭了也要把最后一条送到
+    logWatcher.Msg <- msg   // deliver the last message even after close
     return errDone
 }
 ```
 
-`Msg` 是无缓冲 channel。消费者断开后不再接收，这一句永久阻塞；
-又因为同一个 goroutine 卡在这里，后面的 `fileWatcher.Remove(name)` 也执行不到。
+`Msg` is an unbuffered channel. Once the consumer has disconnected it receives no more, so this line blocks forever; and
+because the same goroutine is stuck there, the `fileWatcher.Remove(name)` after it never runs either.
 
-## 3. 修复
+## 3 Fix
 
-补丁引入 `context`：`WatchClose()` 收敛成 `ctx.Done()`，并起一个独立 goroutine
-在被取消时做 `fileWatcher.Remove(name)`；发送侧改成 `case <-ctx.Done(): return errDone`，
-不再强行送达。
+The patch introduces `context`: `WatchClose()` becomes `ctx.Done()`, an independent goroutine performs
+`fileWatcher.Remove(name)` on cancellation, and the send side becomes `case <-ctx.Done(): return errDone`, no longer
+forcing the last message through.
 
-## 4. 判定口径
+## 4 Verdict Criteria
 
-消费者读两条后关闭 watcher 并停止接收，然后等 3 秒：
+The consumer reads two records, closes the watcher and stops receiving, then waits 3 seconds:
 
-- `followLogs` 返回且 watcher 已移除 → `VERDICT: OK`
-- 返回但 watcher 还在 → `VERDICT: BUG`（退出码 3）
-- 3s 未返回 → `VERDICT: DEADLOCK`（退出码 2）
+- `followLogs` returns and the watcher is removed → `VERDICT: OK`
+- it returns but the watcher is still there → `VERDICT: BUG` (exit code 3)
+- no return within 3s → `VERDICT: DEADLOCK` (exit code 2)
 
-## 5. 实测
+## 5 Measurement
 
-buggy 3/3 卡在 `Msg <- msg`；fixed 3/3 正常返回且 `Remove` 已调用。
+buggy 3/3 stuck at `Msg <- msg`; fixed 3/3 returns normally with `Remove` already called.
 
-## 6. 怎么重跑
+## 6 How to Re-run
 
 ```bash
 bash run.sh
 ```
 
-## 7. 真实源码复现：试过，结论不成立
+## 7 Real-Source Reproduction: Tried, Conclusion Does Not Hold
 
-在虚拟机上用真实 `JSONFileLogger` 试过一条驱动（`zz_repro_followlogs_test.go`）：
-写 8000 条记录、`ReadLogs{Follow:true}` 跟随、读一条后 `Close()`，再看 reader 是否退出。
+On the VM a driver (`zz_repro_followlogs_test.go`) was tried against the real `JSONFileLogger`: write 8000 records,
+follow with `ReadLogs{Follow:true}`, then `Close()` after reading one record and see whether the reader exits.
 
-结果不稳定：一次是 buggy 挂 / fixed 通，再跑变成 buggy 3/3 通 / fixed 1/3 挂。
-抓栈发现卡点在 `gopkg.in/fsnotify.v1.(*Watcher).Remove` 的 `sync.Cond.Wait`，
-不在 `read.go:294` 的 `logWatcher.Msg <- msg`——fsnotify 的 inotify 实现在这个内核上，
-`Remove` 要等事件协程，而那条协程正是被 `followLogs` 卡住的，谁先卡取决于调度，与修不修无关。
+The result is unstable: one run had buggy hang / fixed pass, the next had buggy 3/3 pass / fixed 1/3 hang. Capturing
+stacks showed the stall at `sync.Cond.Wait` inside `gopkg.in/fsnotify.v1.(*Watcher).Remove`, not at
+`logWatcher.Msg <- msg` on `read.go:294` — on this kernel fsnotify's inotify implementation makes `Remove` wait for the
+event goroutine, and that goroutine is precisely the one stuck in `followLogs`, so which one stalls first depends on
+scheduling and has nothing to do with the fix.
 
-因此**这条仍以 minimal 版本为准**，real-repo 的日志留在 `logs/real/`，仅作为
-「尝试过、环境不允许」的留档。
+So **the minimal version remains authoritative here**; the real-repo logs are kept under `logs/real/` purely as a record
+of "tried, environment does not allow it".
