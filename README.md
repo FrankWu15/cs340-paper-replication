@@ -321,10 +321,14 @@ make test                               # check-pins + artifact parsing
 **Step 8 — Build the bug tables and run the first case to validate the environment**
 
 ```bash
-python3 code/analysis/00_parse_artifact.py       # -> data/bug_table_*.csv, data/bugs_master.csv
+bash code/harness/run.sh parse                  # -> data/bug_table_*.csv, data/bugs_master.csv
 cd code/cases/blocking/boltdb-392 && bash scripts/run_experiments.sh
 # expected: "fatal error: all goroutines are asleep - deadlock!" on the buggy side, 10 rounds in about 100 seconds
 ```
+
+`parse` also runs the audit write-back, so `data/bugs_master.csv` keeps the `n_patch_commits` /
+`is_first_patch` columns and a re-run leaves the working tree clean (`data/p0_artifact_checks.md` is a
+per-machine report and is ignored).
 
 **Step 9 — Run whatever you need afterwards**
 
