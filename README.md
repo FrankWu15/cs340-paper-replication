@@ -398,16 +398,16 @@ repository's license listed above.
 
 **Convention**: `real-repo` = the upstream function body runs as-is, only a driver is added, the code under test is
 not modified; `minimal` = the call sequence is reconstructed from the patch and the standard library is rewritten in
-a few dozen lines, **with no upstream source brought in**; `unlabelled` = an early case whose form the current
-documentation does not record.
+a few dozen lines, **with no upstream source brought in**. Every one of the 33 directories is now labelled from its
+own files (imports, `go.mod`, `run.sh`), so no row is left open.
 
 ### A. `code/cases/` — 33 case directories
 
 | Case directory | Relationship to upstream | Form |
 |---|---|---|
 | `blocking/boltdb-392` | Upstream bolt source + new driver and experiment scripts; the body itself unmodified | real-repo |
-| `blocking/boltdb-begin-lock-leak` | Outside the set (boltdb commit `defdb743c`), standalone reproduction body | to be confirmed |
-| `blocking/cockroachdb-1cc69980` | Outside the set, call sequence reconstructed from the patch | to be confirmed |
+| `blocking/boltdb-begin-lock-leak` | Outside the set (boltdb commit `defdb743c`); `code/main.go` imports `github.com/boltdb/bolt` and runs against separate Go 1.6.4 GOPATH snapshots | real-repo |
+| `blocking/cockroachdb-1cc69980` | Outside the set; stdlib reimplementation of the gossip call sequence (module `cockroachdbrepro`, no upstream imports) | minimal |
 | `blocking/etcd-4033` | Upstream etcd source + new driver | real-repo |
 | `blocking/etcd-4474` | Upstream etcd source + new driver | real-repo |
 | `blocking/etcd-4679` | Call sequence reconstructed from the patch, standard library rewritten | minimal |
@@ -422,7 +422,7 @@ documentation does not record.
 | `blocking/grpc-1850` | Same as above, probabilistic (8/50) | real-repo |
 | `blocking/kubernetes-30872` | Call sequence reconstructed from the patch | minimal |
 | `blocking/kubernetes-62464-20697` | Outside the set (#62464 + #20697, 2 bugs), minimal reproduction | minimal |
-| `blocking/moby-0d9e543` | Outside the set, docker source excerpt | to be confirmed |
+| `blocking/moby-0d9e543` | Outside the set; two hand-written programs (`code/moby_0d9e543.go` with its own watchdog, `detector/runtime_deadlock.go` for the runtime detector); the docker excerpts are kept for comparison only | minimal |
 | `blocking/moby-17176` | Hand-written minimal reproduction (`Reproduction code/moby17176.go`); the official Docker regression test runs alongside as corroboration | minimal |
 | `blocking/moby-256` | Upstream moby 1.3 source + old Go 1.5.4 toolchain | real-repo |
 | `blocking/moby-27782` | real-repo attempted and failed, fell back to minimal (the hang site is unrelated to the patch) | minimal |
@@ -430,14 +430,14 @@ documentation does not record.
 | `non-blocking/boltdb-341` | Upstream bolt source: `code/main.go` imports `github.com/boltdb/bolt`; the patch's own test proved ineffective, so three probes drive the real `Close` / `Update` API | real-repo |
 | `non-blocking/boltdb-7fb06fee` | Upstream bolt source: runs the repository's own `TestParallelTransactions` under `-race` in the real checkout | real-repo |
 | `non-blocking/cockroachdb-17112` | Call sequence reconstructed from the patch | minimal |
-| `non-blocking/etcd-4997` | Outside the set; measured with `-race`, includes `real-source-evidence/` | to be confirmed |
-| `non-blocking/grpc-1546` | Outside the set, WriteStatus race | to be confirmed |
+| `non-blocking/etcd-4997` | Outside the set; stdlib reimplementation (module `etcdconsistentindexrace`, `buggy/main.go` + `fixed/main.go`) measured under `-race` | minimal |
+| `non-blocking/grpc-1546` | Outside the set; runs the official `transport` test against real grpc source trees (`$HOME/grpc1546/{buggy,fixed}`) at `cf79c849` / `22c3f92f`, `-count=200` per round | real-repo |
 | `non-blocking/grpc-1667` | Upstream grpc-go source at the buggy/fixed commits + probe test in `package grpc_test` | real-repo |
 | `non-blocking/grpc-1687` | Upstream grpc-go source at the buggy/fixed commits + the official `transport` package test (first run recorded as `NOTRUN` because the test package directory was wrong) | real-repo |
 | `non-blocking/kubernetes-36377` | Call sequence reconstructed from the patch | minimal |
-| `non-blocking/kubernetes-9926` | Outside the set; measured with `-race` | to be confirmed |
+| `non-blocking/kubernetes-9926` | Outside the set; stdlib reimplementation (module `k8scapabilitiesrace`, `buggy/main.go` + `fixed/main.go`) measured under `-race` | minimal |
 | `non-blocking/moby-28682` | Call sequence reconstructed from the patch | minimal |
-| `non-blocking/moby-2d21996` | To be confirmed (believed to be the out-of-set Moby #16309) | to be confirmed |
+| `non-blocking/moby-2d21996` | Outside the set (Moby#16309, fix `2d21996`); stdlib simulation of `volumeStore`, its own README records the form as minimal | minimal |
 
 Supporting files (not cases): `code/cases/README.md` (per-item owners and symptoms),
 `code/cases/real-repo-notes.md` (VM environment and three toolchain pitfalls for the real-repo cases),
