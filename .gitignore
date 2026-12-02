@@ -97,6 +97,7 @@ hw-*/
 ALL/
 1240012318/
 repro/
+_transfer/
 go-concurrency-bugs-master/
 2026-11-13/
 .workbuddy/
