@@ -138,7 +138,7 @@ of the first hit recorded.
 
 | # | case | Race shape | kind | Go | Trigger command | Measured (2026-11-18) |
 |---|---|---|---|---|---|---|
-| 14 | `boltdb-341` | Close does not wait for write transactions → use-after-unmap | real-repo | 1.6.4 | `go run -race code/main.go` | ❌ **0/9 detected** (re-run 2026-11-28, `logs/vm-1128/`): three probes × 3 rounds, no `DATA RACE`; probe C SIGSEGVs 3/3 on the buggy side, fixed side 3/3 normal; lifetime issue outside TSan's domain |
+| 14 | `boltdb-341` | Close does not wait for write transactions → use-after-unmap | real-repo | 1.10.8 | three probes (A as-is / B concurrent Put / C Commit after Close), `go build -race` | ❌ **0/9 detected** (re-run 2026-11-28, `logs/vm-1128/`): three probes × 3 rounds, no `DATA RACE`; probe C SIGSEGVs 3/3 on the buggy side, fixed side 3/3 normal; lifetime issue outside TSan's domain |
 | 15 | `boltdb-7fb06fee` | Read transaction shares the `db.meta` pointer | real-repo | 1.10.8 | `go test -race -run=TestParallelTransactions$ -count=20` | ❌ **0/20 detected**: the target race (`db.meta`) never reported; occasional false positive in `testing.(*common).FailNow` |
 | 16 | `etcd-4997` | index consistency | minimal | 1.27.3 | `GORACE=halt_on_error=1 ./bin_buggy` | ✅ **100/100**, first_hit=1; race site `ConsistentIndex` ↔ `setConsistentIndex`; fixed 0/20 |
 | 17 | `grpc-1667` | concurrent map read/write (`mapassign_fast64`) | real-repo | 1.10.8 | `p4_probe.sh ... 10 30 race` | ✅ **10/10**, first_hit=1; fixed 10/10 PASS |
