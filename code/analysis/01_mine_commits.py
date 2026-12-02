@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""P1 阶段：用并发相关关键词过滤 commit 历史，产出候选 bug commit 列表。
+"""P1 stage: filter commit history with concurrency-related keywords to produce a candidate list of bug commits.
 
-对应论文 4 节 "Collecting concurrency bugs"。论文在 6 个项目上命中 3211 个
-distinct commit，本脚本用于复现这一数量级，并输出可供人工判定的清单。
+Corresponds to Section 4 of the paper, "Collecting concurrency bugs". The paper hits 3211
+distinct commits across 6 projects; this script reproduces that order of magnitude and emits a list for manual review.
 
-注意：
-  * 论文只说"搜索 commit log"，没说搜标题还是全文，也没说是否含 merge。
-    实测两者相差一倍以上，所以 --scope / --merges 是显式参数，默认
-    （subject + 含 merge）是与论文 3211 最接近的口径，用 --calibrate 可看全部四种。
-  * 由于仓库在持续演进，不冻结快照就无法命中 3211 这个数字。
-    建议对 clone 出来的仓库先 checkout/reset 到 2018-05-31 之前，或直接
-    用 --until 参数限定时间窗口。
+Notes:
+  * The paper only says "search the commit log" — it never says subject or full text, nor whether merges count.
+    Measured, the two differ by more than a factor of two, so --scope / --merges are explicit parameters; the defaults
+    (subject + include merges) are the rule closest to the paper's 3211, and --calibrate shows all four.
+  * Since repositories keep evolving, the number 3211 cannot be hit without freezing the snapshot.
+    It is advisable to checkout/reset the cloned repositories to before 2018-05-31, or to bound the window with --until.
 
-用法:
+Usage:
     python scripts/01_mine_commits.py --repo 6app/etcd --app etcd \
         --out out/commits_etcd.csv --calibrate
 """
@@ -33,9 +32,9 @@ DEFAULT_KEYWORDS = [
     "mutex",
     "atomic",
     "compete",
-    "context",       # Go 特有：context 库
-    "once",          # Go 特有：sync.Once
-    "goroutine leak",  # Go 特有：goroutine 泄漏
+    "context",       # Go-specific: the context package
+    "once",          # Go-specific: sync.Once
+    "goroutine leak",  # Go-specific: goroutine leaks
 ]
 
 SEP = "\x1f"
@@ -51,15 +50,15 @@ def git(repo: Path, *args: str) -> str:
         errors="replace",
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} 失败: {proc.stderr.strip()}")
+        raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout
 
 
 def load_commits(repo: Path, since: str | None, until: str | None) -> list[dict]:
-    """一次取回全部 commit（subject + body + parents），后续在内存里按口径过滤。
+    """Fetch all commits at once (subject + body + parents), then filter in memory by the chosen rule.
 
-    不用 `git log --grep` 的原因：它只能搜全文，无法表达"只搜标题"，
-    而两种范围的命中数相差一倍以上（见 --calibrate 输出）。
+    `git log --grep` is not used because it can only search full text and cannot express "subject only",
+    while the two scopes differ by more than a factor of two in hit count (see the --calibrate output).
     """
     args = ["log", "--date=short", f"--pretty=format:%H{SEP}%P{SEP}%ad{SEP}%s{SEP}%b{RS}"]
     if since:
@@ -103,35 +102,35 @@ def mine(commits: list[dict], keywords: list[str], scope: str, merges: str) -> l
 
 
 def calibrate(commits: list[dict], keywords: list[str]) -> list[tuple[str, int]]:
-    """四种口径的命中数。论文未说明搜索范围，这个表是判断其口径的依据。"""
+    """Hit counts under the four rules. The paper does not state its search scope, so this table is the basis for judging it."""
     out = []
     for scope in ("subject", "message"):
         for merges in ("include", "exclude"):
             n = sum(1 for c in commits if match(c, keywords, scope, merges))
-            label = f"{'标题' if scope == 'subject' else '全文'}·{'含 merge' if merges == 'include' else '排除 merge'}"
+            label = f"{'subject' if scope == 'subject' else 'full text'}·{'with merges' if merges == 'include' else 'merges excluded'}"
             out.append((label, n))
     return out
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", required=True, help="git 仓库路径")
-    ap.add_argument("--app", required=True, help="项目名，如 etcd")
-    ap.add_argument("--since", default=None, help="起始日期 YYYY-MM-DD")
-    ap.add_argument("--until", default=None, help="截止日期 YYYY-MM-DD（建议 2018-05-31）")
-    ap.add_argument("--keywords", default=None, help="逗号分隔，覆盖默认关键词表")
+    ap.add_argument("--repo", required=True, help="git repository path")
+    ap.add_argument("--app", required=True, help="project name, e.g. etcd")
+    ap.add_argument("--since", default=None, help="start date YYYY-MM-DD")
+    ap.add_argument("--until", default=None, help="end date YYYY-MM-DD (2018-05-31 recommended)")
+    ap.add_argument("--keywords", default=None, help="comma-separated, overrides the default keyword list")
     ap.add_argument("--scope", choices=["subject", "message"], default="subject",
-                    help="搜索范围：subject=仅标题行（默认），message=标题+正文")
+                    help="search scope: subject=subject line only (default), message=subject+body")
     ap.add_argument("--merges", choices=["include", "exclude"], default="exclude",
-                    help="是否把 merge commit 计入候选（默认排除：merge 本身无代码改动）")
+                    help="whether merge commits count as candidates (default excluded: a merge itself changes no code)")
     ap.add_argument("--calibrate", action="store_true",
-                    help="额外打印四种口径的命中数，用于和论文的 3211 对表")
-    ap.add_argument("--out", required=True, help="输出 CSV")
+                    help="additionally print hit counts under all four rules, for comparison with the paper's 3211")
+    ap.add_argument("--out", required=True, help="output CSV")
     args = ap.parse_args()
 
     repo = Path(args.repo).expanduser().resolve()
     if not (repo / ".git").exists():
-        print(f"[x] 不是 git 仓库: {repo}", file=sys.stderr)
+        print(f"[x] not a git repository: {repo}", file=sys.stderr)
         return 2
 
     keywords = [k.strip() for k in args.keywords.split(",")] if args.keywords else DEFAULT_KEYWORDS
@@ -146,10 +145,10 @@ def main() -> int:
         for r in rows:
             w.writerow({"app": args.app, **r})
 
-    print(f"[ok] {args.app}: 命中 {len(rows)} 个 commit "
-          f"({args.scope}, merges={args.merges}, 共 {len(commits)} 个 commit) -> {out}")
+    print(f"[ok] {args.app}: hit {len(rows)} commits "
+          f"({args.scope}, merges={args.merges}, of {len(commits)} commits) -> {out}")
     if rows:
-        print(f"     时间范围 {rows[-1]['date']} ~ {rows[0]['date']}")
+        print(f"     date range {rows[-1]['date']} ~ {rows[0]['date']}")
     if args.calibrate:
         for label, n in calibrate(commits, keywords):
             print(f"     {label:<14}{n:>7}")

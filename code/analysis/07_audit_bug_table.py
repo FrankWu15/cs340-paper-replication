@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""07_audit_bug_table.py — 核对 bugs_master.csv 与论文 artifact 原表的一致性。
+"""07_audit_bug_table.py -- check that bugs_master.csv agrees with the paper's artifact tables.
 
-做三件事：
+Does three things:
 
-1. 用 (uid, fix_commit) 把 master 的 171 行对回 artifact 的 blocking /
-   non-blocking 两张原表，校验 reproduced 值没有搬运错误。
-2. 区分「行级」与「bug 级」两种计数口径。论文正文按 bug 计数
-   （21 blocking + 20 non-blocking = 41），artifact 按补丁 commit 行计数
-   （21 + 23 = 44），差额来自 etcd#4876 的 4 个补丁 commit。
-3. 给 master 补 n_patch_commits / is_first_patch 两列（--write 才落盘），
-   便于后续按 bug 去重统计。
+1. Maps master's 171 rows back to the artifact's blocking / non-blocking
+   tables by (uid, fix_commit), verifying that the reproduced value was not copied wrong.
+2. Separates the "row-level" and "bug-level" counting rules. The paper's text counts bugs
+   (21 blocking + 20 non-blocking = 41), while the artifact counts patch commit rows
+   (21 + 23 = 44); the difference comes from etcd#4876's four patch commits.
+3. Adds n_patch_commits / is_first_patch columns to master (written only with --write),
+   to make later per-bug deduplication easy.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import csv
 from collections import Counter, defaultdict
 from pathlib import Path
 
-# 论文 §4 "Reproducing concurrency bugs" 正文数字
+# Figures from the body of the paper's §4 "Reproducing concurrency bugs"
 PAPER_BLOCKING = 21
 PAPER_NON_BLOCKING = 20
 
@@ -42,7 +42,7 @@ def write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
 
 
 def collect_origin(data_dir: Path) -> tuple[dict, dict, list[str]]:
-    """返回 {(uid, sha): 原表行}, {name: 行列表}, 校验问题列表。"""
+    """Returns {(uid, sha): origin row}, {name: row list}, and a list of validation problems."""
     by_key: dict[tuple[str, str], dict] = {}
     tables: dict[str, list[dict]] = {}
     problems: list[str] = []
@@ -53,7 +53,7 @@ def collect_origin(data_dir: Path) -> tuple[dict, dict, list[str]]:
         for r in rows:
             key = (r["uid"].strip().lower(), r["commit hash"].strip())
             if key in by_key:
-                problems.append(f"原表重复键: {key}")
+                problems.append(f"duplicate key in the origin table: {key}")
             by_key[key] = r
     return by_key, tables, problems
 
@@ -63,14 +63,14 @@ def main() -> int:
     ap.add_argument("--data-dir", default=str(Path(__file__).resolve().parents[2] / "data"))
     ap.add_argument("--report", default=str(Path(__file__).resolve().parents[2] / "results" / "out" / "bug_table_audit.md"))
     ap.add_argument("--write", action="store_true",
-                    help="把 n_patch_commits / is_first_patch 两列写回 bugs_master.csv")
+                    help="write the n_patch_commits / is_first_patch columns back into bugs_master.csv")
     args = ap.parse_args()
 
     data_dir = Path(args.data_dir)
     master = read_csv(data_dir / "bugs_master.csv")
     by_key, tables, problems = collect_origin(data_dir)
 
-    # ---------- 1. 逐行对回原表 ----------
+    # ---------- 1. map row by row back to the origin tables ----------
     unmatched: list[dict] = []
     mismatched: list[tuple[str, str, str]] = []
     for r in master:
@@ -83,7 +83,7 @@ def main() -> int:
         if origin_val != master_val:
             mismatched.append((r["uid"], master_val, origin_val))
 
-    # ---------- 2. 两种计数口径 ----------
+    # ---------- 2. the two counting rules ----------
     rows_by_uid: dict[str, list[dict]] = defaultdict(list)
     for r in master:
         rows_by_uid[r["uid"].strip().lower()].append(r)
@@ -92,7 +92,7 @@ def main() -> int:
         return sum(1 for r in master if (r["reproduced"] or "").strip() == val)
 
     def count_bugs(val: str) -> int:
-        """bug 级：该 bug 的任意一行取该值即计入。"""
+        """Bug level: counted if any row of that bug carries this value."""
         return sum(
             1 for rs in rows_by_uid.values()
             if any((r["reproduced"] or "").strip() == val for r in rs)
@@ -107,14 +107,14 @@ def main() -> int:
         if any((r["reproduced"] or "").strip() == "1" for r in rs)
     }
 
-    # 同一 bug 内状态是否打架（部分 1 部分 0/空）
+    # whether statuses disagree within the same bug (some 1, some 0/blank)
     conflicts = []
     for uid, rs in rows_by_uid.items():
         vals = {(r["reproduced"] or "").strip() for r in rs}
         if len(vals) > 1:
             conflicts.append((uid, sorted(vals)))
 
-    # ---------- 3. 补两列 ----------
+    # ---------- 3. add the two columns ----------
     for uid, rs in rows_by_uid.items():
         n = len(rs)
         for i, r in enumerate(rs):
@@ -128,106 +128,106 @@ def main() -> int:
                 fields.append(extra)
         write_csv(data_dir / "bugs_master.csv", master, fields)
 
-    # ---------- 报告 ----------
+    # ---------- report ----------
     L: list[str] = []
-    L.append("# bug 表一致性审计\n")
-    L.append("核对 `repro/data/bugs_master.csv` 与论文 artifact 的 blocking / "
-             "non-blocking 两张原表，")
-    L.append("确认复现状态没有搬运错误，并厘清「41 条」与「44 条」的口径差异。\n")
+    L.append("# Bug table consistency audit\n")
+    L.append("Checks `repro/data/bugs_master.csv` against the paper artifact's blocking / "
+             "non-blocking tables,")
+    L.append("confirming the reproduction statuses were not copied wrong and clarifying the difference between \"41\" and \"44\".\n")
 
-    L.append("## 1. 逐行对回原表\n")
-    L.append(f"| 项目 | 值 |\n|---|---|")
-    L.append(f"| master 行数 | {len(master)} |")
-    L.append(f"| 原表 blocking 行数 | {len(tables['blocking'])} |")
-    L.append(f"| 原表 non-blocking 行数 | {len(tables['non-blocking'])} |")
-    L.append(f"| 原表 (uid, sha) 唯一键 | {len(by_key)} |")
-    L.append(f"| 搬运值不一致 | **{len(mismatched)}** |")
-    L.append(f"| 在原表找不到 | {len(unmatched)} |")
+    L.append("## 1. Row-by-row mapping back to the origin tables\n")
+    L.append(f"| Item | Value |\n|---|---|")
+    L.append(f"| master rows | {len(master)} |")
+    L.append(f"| origin blocking rows | {len(tables['blocking'])} |")
+    L.append(f"| origin non-blocking rows | {len(tables['non-blocking'])} |")
+    L.append(f"| unique (uid, sha) keys in the origin tables | {len(by_key)} |")
+    L.append(f"| inconsistent copied values | **{len(mismatched)}** |")
+    L.append(f"| not found in the origin tables | {len(unmatched)} |")
     L.append("")
     if mismatched:
-        L.append("值不一致的条目：\n")
+        L.append("Entries whose values disagree:\n")
         for uid, mv, ov in mismatched:
-            L.append(f"- `{uid}`: master=`{mv}` 原表=`{ov}`")
+            L.append(f"- `{uid}`: master=`{mv}` origin=`{ov}`")
         L.append("")
     if unmatched:
-        L.append("在原表找不到的行（artifact 未收录该 commit）：\n")
+        L.append("Rows not found in the origin tables (the artifact does not include that commit):\n")
         for r in unmatched:
-            L.append(f"- `{r['uid']}` / {r['app']} / commit=`{r['fix_commit'] or '(空)'}`")
+            L.append(f"- `{r['uid']}` / {r['app']} / commit=`{r['fix_commit'] or '(empty)'}`")
         L.append("")
-        L.append("这 2 条正是 artifact 中**没有补丁文件**的 bug（`boltdb#392`、`boltdb#240`），")
-        L.append("原表里对应行的 `commit hash` 为空，因此无法用 (uid, sha) 匹配。\n")
+        L.append("These 2 are exactly the bugs with **no patch file** in the artifact (`boltdb#392`, `boltdb#240`),")
+        L.append("whose rows in the origin tables have an empty `commit hash`, so (uid, sha) cannot match.\n")
     if problems:
-        L.append("原表自身问题：\n")
+        L.append("Problems in the origin tables themselves:\n")
         for p in problems:
             L.append(f"- {p}")
         L.append("")
 
-    L.append("## 2. 两种计数口径：41 还是 44\n")
-    L.append("论文正文 §4 写的是 **“reproduced 21 blocking bugs and 20 non-blocking bugs”**，")
-    L.append("合计 **41**。而 artifact 的 CSV 里标 `1` 的行是 21 + 23 = **44**。\n")
-    L.append("| 口径 | blocking | non-blocking | 合计 |\n|---|---|---|---|")
-    L.append(f"| 行级（补丁 commit 数） | {sum(1 for r in master if r['behavior']=='blocking' and (r['reproduced'] or '').strip()=='1')} "
+    L.append("## 2. The two counting rules: 41 or 44\n")
+    L.append("The paper's §4 says **\"reproduced 21 blocking bugs and 20 non-blocking bugs\"**, ")
+    L.append("totalling **41**. The artifact CSV has 21 + 23 = **44** rows marked `1`.\n")
+    L.append("| Rule | blocking | non-blocking | Total |\n|---|---|---|---|")
+    L.append(f"| Row level (patch commits) | {sum(1 for r in master if r['behavior']=='blocking' and (r['reproduced'] or '').strip()=='1')} "
              f"| {sum(1 for r in master if r['behavior']!='blocking' and (r['reproduced'] or '').strip()=='1')} "
              f"| **{row_stats['1']}** |")
-    L.append(f"| bug 级（唯一 BugID） | {PAPER_BLOCKING} | {PAPER_NON_BLOCKING} | **{bug_stats['1']}** |")
-    L.append(f"| 论文正文 | {PAPER_BLOCKING} | {PAPER_NON_BLOCKING} | **{PAPER_BLOCKING + PAPER_NON_BLOCKING}** |")
+    L.append(f"| Bug level (unique BugID) | {PAPER_BLOCKING} | {PAPER_NON_BLOCKING} | **{bug_stats['1']}** |")
+    L.append(f"| Paper text | {PAPER_BLOCKING} | {PAPER_NON_BLOCKING} | **{PAPER_BLOCKING + PAPER_NON_BLOCKING}** |")
     L.append("")
-    L.append("**bug 级合计恰好等于论文的 41**，说明 artifact 与论文没有矛盾，")
-    L.append("差异全部来自一个 bug 对应多个补丁 commit。\n")
+    L.append("**The bug-level total equals the paper's 41 exactly**, so the artifact does not contradict the paper;")
+    L.append("all the difference comes from one bug having several patch commits.\n")
     if multi_reproduced:
-        L.append("涉及多补丁的已复现 bug：\n")
-        L.append("| BugID | 补丁 commit 数 | 说明 |\n|---|---|---|")
+        L.append("Reproduced bugs with multiple patches:\n")
+        L.append("| BugID | Patch commits | Note |\n|---|---|---|")
         for uid, rs in sorted(multi_reproduced.items(), key=lambda kv: -len(kv[1])):
-            shas = "、".join(f"`{r['fix_commit'][:10]}`" for r in rs)
+            shas = ", ".join(f"`{r['fix_commit'][:10]}`" for r in rs)
             L.append(f"| `{uid}` | {len(rs)} | {shas} |")
         L.append("")
-        L.append("> **对 P4 的影响**：这类 bug 不能只回滚其中一个 commit。补丁被拆成多段时，")
-        L.append("> 单独回滚任意一段往往不足以让 bug 复现，必须整组一起回滚。\n")
+        L.append("> **Impact on P4**: such a bug cannot be rolled back one commit at a time. When a patch is split into parts,")
+        L.append("> reverting any single part is usually not enough to make the bug appear; the whole group must be reverted.\n")
 
-    L.append("## 3. 89 条空白行的含义\n")
-    L.append("原表 `Reproduced?` 列的取值只有三种，master 原样搬运：\n")
-    L.append("| 取值 | 行数 | bug 级 |\n|---|---|---|")
+    L.append("## 3. What the 89 blank rows mean\n")
+    L.append("The origin tables' `Reproduced?` column has only three values, copied into master as-is:\n")
+    L.append("| Value | Rows | Bugs |\n|---|---|---|")
     L.append(f"| `1` | {row_stats['1']} | {bug_stats['1']} |")
     L.append(f"| `0` | {row_stats['0']} | {bug_stats['0']} |")
-    L.append(f"| 空白 | {row_stats['']} | {bug_stats['']} |")
+    L.append(f"| blank | {row_stats['']} | {bug_stats['']} |")
     L.append("")
-    L.append("**空白不是数据缺失**，是 artifact 原表本身未填写。因此不存在“补全”这回事——")
-    L.append("原表没有值可抄，凭空填 `0` 会伪造出一批“尝试过但失败”的记录。\n")
-    L.append("论文没有说明 `0` 与空白的区别。从数据分布看最自然的解释是：")
-    L.append("`1` = 复现成功、`0` = 尝试过但未复现成功、空白 = 未尝试。")
-    L.append(f"按此推断，作者实际尝试了 {bug_stats['1'] + bug_stats['0']} 个 bug"
-             f"（{bug_stats['1']} 成功 + {bug_stats['0']} 失败），")
-    L.append(f"其余 {bug_stats['']} 个未纳入复现实验。")
-    L.append("**此为推断，非论文原文表述**，报告中引用时应注明。\n")
+    L.append("**Blank is not missing data**; the artifact tables simply leave it unfilled. So there is no such thing as \"completing\" it —")
+    L.append("there is no value to copy, and inventing `0` would fabricate a batch of \"tried but failed\" records.\n")
+    L.append("The paper does not explain the difference between `0` and blank. The most natural reading of the distribution is:")
+    L.append("`1` = reproduced, `0` = tried but not reproduced, blank = not attempted.")
+    L.append(f"On that reading the authors attempted {bug_stats['1'] + bug_stats['0']} bugs "
+             f"({bug_stats['1']} successful + {bug_stats['0']} failed),")
+    L.append(f"and the remaining {bug_stats['']} were outside the reproduction experiments.")
+    L.append("**This is an inference, not the paper's wording**; it should be flagged as such when cited in the report.\n")
 
-    L.append("## 4. 同一 bug 内状态冲突\n")
+    L.append("## 4. Status conflicts within one bug\n")
     if conflicts:
-        L.append("| BugID | 出现的状态 |\n|---|---|")
+        L.append("| BugID | Statuses seen |\n|---|---|")
         for uid, vals in conflicts:
-            L.append(f"| `{uid}` | {'、'.join(v or '空白' for v in vals)} |")
+            L.append(f"| `{uid}` | {', '.join(v or 'blank' for v in vals)} |")
     else:
-        L.append("**无冲突**：同一个 bug 的所有补丁行复现状态完全一致，")
-        L.append("说明 artifact 的状态是按 bug 判定的，不是按 commit 逐行判定。")
-        L.append("这一点支持按 bug 级统计。")
+        L.append("**No conflicts**: every patch row of a bug has the same reproduction status,")
+        L.append("showing the artifact judges status per bug rather than per commit row.")
+        L.append("That supports counting at bug level.")
     L.append("")
 
-    L.append("## 5. 结论\n")
-    L.append(f"1. master 的 `reproduced` 值与原表**逐行一致**（{len(mismatched)} 处不一致），搬运无误。")
-    L.append(f"2. 论文的 41 条 = bug 级计数；artifact 的 44 行 = 补丁 commit 级计数，两者不矛盾。")
-    L.append("3. 89 条空白是原表原貌，不应填补；对外表述统一为")
-    L.append(f"   “{bug_stats['1']} 个已复现 bug（对应 {row_stats['1']} 个补丁 commit）”。")
-    L.append("4. `etcd#4876` 的 4 个补丁 commit 在 P4 中必须整组回滚。")
+    L.append("## 5. Conclusions\n")
+    L.append(f"1. master's `reproduced` values match the origin tables **row by row** ({len(mismatched)} mismatches); the copy is correct.")
+    L.append(f"2. The paper's 41 = bug-level count; the artifact's 44 rows = patch-commit count; the two do not conflict.")
+    L.append("3. The 89 blanks are the origin tables' own state and should not be filled in; use one consistent phrasing externally:")
+    L.append(f"   \"{bug_stats['1']} reproduced bugs ({row_stats['1']} patch commits)\".")
+    L.append("4. `etcd#4876`'s four patch commits must be reverted as a group in P4.")
     L.append("")
 
     out = Path(args.report)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(L) + "\n", encoding="utf-8")
 
-    print(f"[ok] 行级标1={row_stats['1']}  bug级标1={bug_stats['1']}  "
-          f"空白={row_stats['']}  不一致={len(mismatched)}  未匹配={len(unmatched)}")
-    print(f"[ok] 报告 -> {out}")
+    print(f"[ok] rows marked 1={row_stats['1']}  bugs marked 1={bug_stats['1']}  "
+          f"blank={row_stats['']}  mismatches={len(mismatched)}  unmatched={len(unmatched)}")
+    print(f"[ok] report -> {out}")
     if args.write:
-        print("[ok] 已写回 bugs_master.csv（新增 n_patch_commits / is_first_patch）")
+        print("[ok] wrote back to bugs_master.csv (added n_patch_commits / is_first_patch)")
     return 0
 
 

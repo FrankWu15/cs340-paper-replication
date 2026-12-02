@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# _paths.sh —— 统一路径解析，所有脚本 source 这个文件。
+# _paths.sh -- shared path resolution; every script sources this file.
 #
-# 目的：满足课程评分表里「不得硬编码路径」的要求 —— 换机器、换目录名都不需要改脚本。
-# 优先级：环境变量 > local.env > 项目内自动探测 > 报错
+# Purpose: satisfy the rubric's "no hard-coded paths" requirement -- moving to another machine or renaming a directory
+# must not require editing the scripts.
+# Priority: environment variable > local.env > auto-detection inside the project > error
 #
-# 用法（在脚本里）：
+# Usage (inside a script):
 #   source "$(dirname "${BASH_SOURCE[0]}")/_paths.sh"
-#   echo "$REPO_ROOT"   # 上游仓库目录（repos/ 或 6app/ 都认）
+#   echo "$REPO_ROOT"   # upstream repository directory (repos/ or 6app/, either is accepted)
 #
-# 机器相关配置（Go 工具链、二进制目录）写在 repro/local.env，该文件不进版本库。
-# 模板见 repro/local.env.example。
+# Machine-specific settings (Go toolchain, binary directory) live in repro/local.env, which is not versioned.
+# See repro/local.env.example for the template.
 
 set -u
 
@@ -17,13 +18,13 @@ _HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPRO_DIR="$(cd "$_HERE/.." && pwd)"
 PROJECT_DIR="$(cd "$REPRO_DIR/.." && pwd)"
 
-# 机器相关覆盖（可选）
+# Machine-specific overrides (optional)
 if [[ -f "$REPRO_DIR/local.env" ]]; then
   # shellcheck disable=SC1091
   source "$REPRO_DIR/local.env"
 fi
 
-# ---- 上游仓库目录：默认在项目根下，避开「必须叫 repos」的假设 ----------------
+# ---- upstream repository directory: by default under the project root, avoiding the "must be called repos" assumption ----
 if [[ -z "${REPO_ROOT:-}" ]]; then
   for _cand in repos 6app upstream-repos src; do
     if [[ -d "$PROJECT_DIR/$_cand" ]]; then
@@ -33,18 +34,18 @@ if [[ -z "${REPO_ROOT:-}" ]]; then
   done
 fi
 if [[ -z "${REPO_ROOT:-}" ]]; then
-  echo "[!] 找不到上游仓库目录。请在项目根下放置 repos/ 或 6app/，或设置 REPO_ROOT。" >&2
+  echo "[!] no upstream repository directory found. Place repos/ or 6app/ under the project root, or set REPO_ROOT." >&2
   REPO_ROOT="$PROJECT_DIR/repos"
 fi
 
-# ---- 其余目录 ---------------------------------------------------------------
-LOG_DIR="${LOG_DIR:-$REPRO_DIR/logs}"     # pin 表、克隆日志
-OUT_DIR="${OUT_DIR:-$REPRO_DIR/out}"      # 报告与中间结果
-DATA_DIR="${DATA_DIR:-$REPRO_DIR/data}"   # 解析后的数据表
-# 二进制不默认放在 Desktop 下：Windows 上自编译 exe 在 Desktop 里会 winapi error #5
+# ---- other directories -------------------------------------------------------
+LOG_DIR="${LOG_DIR:-$REPRO_DIR/logs}"     # pin tables, clone logs
+OUT_DIR="${OUT_DIR:-$REPRO_DIR/out}"      # reports and intermediate results
+DATA_DIR="${DATA_DIR:-$REPRO_DIR/data}"   # parsed data tables
+# binaries no longer default to the Desktop: a self-built exe in Desktop triggers winapi error #5 on Windows
 BIN_DIR="${BIN_DIR:-${TMPDIR:-/tmp}/go-concurrency-bugs-bin}"
 
-# ---- Go 工具链：未指定则用 PATH 里的 go ------------------------------------
+# ---- Go toolchain: fall back to the go on PATH when unspecified ---------------
 GO_MODERN="${GO_MODERN:-$(command -v go 2>/dev/null || true)}"
 GO_LEGACY="${GO_LEGACY:-}"
 

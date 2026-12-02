@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""04_lifecycle.py —— 复现论文 Figure 4「Bug Life Time」的 CDF。
+"""04_lifecycle.py -- CDF reproducing the paper's Figure 4 "Bug Life Time".
 
-论文原文（ASPLOS'19, §3.2 Figure 4）只给了一句图注：
+The original paper (ASPLOS'19, §3.2 Figure 4) gives only one caption sentence:
     "The CDF of the life time of all shared-memory bugs and all message-passing bugs."
-没有写 life time 怎么算。本脚本采用的算子（报告里必须声明）：
+It does not say how life time is computed. This script uses the operator (which the report must declare):
 
-    life time = fix commit 的提交时间  −  引入该 bug 的 commit 的提交时间
+    life time = commit time of the fix commit  -  commit time of the commit that introduced the bug
 
-引入提交用 B-SZZ 近似：把修复提交所修改/删除的**旧行**，在 `fix^` 上做
-`git blame`，取这些行里**最早**的那次改动所在提交。纯新增的补丁（只加行、
-不改旧行）无法定位引入点，记为 no_old_lines 并排除，不做插值。
+The introducing commit is approximated with B-SZZ: `git blame` the **old lines** that the fix commit
+modified or deleted, on `fix^`, and take the commit of the **earliest** of those changes. Patches that
+only add lines and touch no old line cannot locate an introduction point; they are recorded as no_old_lines
+and excluded, with no interpolation.
 
-输出：
-    data/bug_lifetime.csv    每条 bug 的 fix / intro / lifetime
-    data/lifecycle_cdf.csv   CDF 的采样点（便于画图与复核）
+Outputs:
+    data/bug_lifetime.csv    fix / intro / lifetime per bug
+    data/lifecycle_cdf.csv   CDF sample points (for plotting and rechecking)
     report/figures/fig4_bug_lifetime.svg
 
-用法：
-    python 04_lifecycle.py --repos <6app 目录> --data data/bugs_master.csv \
+Usage:
+    python 04_lifecycle.py --repos <6app dir> --data data/bugs_master.csv \
         --out-dir data --fig report/figures/fig4_bug_lifetime.svg
 """
 from __future__ import annotations
@@ -51,9 +52,9 @@ def commit_time(repo: Path, rev: str) -> int:
 
 
 def is_partial(repo: Path) -> bool:
-    """tree:0 / blob:none 的按需克隆：本地没有树或文件内容，blame 会去联网抓包。
+    """tree:0 / blob:none on-demand clones: no trees or file contents locally, so blame fetches over the network.
 
-    离线环境下这种仓库不能做 SZZ，直接标 repo_partial，避免每条卡 3 分钟超时。
+    Such repositories cannot do SZZ offline; they are marked repo_partial to avoid a 3-minute timeout per bug.
     """
     try:
         filt = git(repo, "config", "--get", "remote.origin.partialclonefilter").strip()
@@ -64,7 +65,7 @@ def is_partial(repo: Path) -> bool:
 
 
 def changed_files(repo: Path, parent: str, fix: str) -> list[tuple[str, str, str]]:
-    """返回 [(status, old_path, new_path)]，只保留改动旧行的情形。"""
+    """Returns [(status, old_path, new_path)], keeping only cases that change old lines."""
     out = git(repo, "diff-tree", "-r", "--no-commit-id", "--name-status", "-M", parent, fix)
     rows = []
     for line in out.splitlines():
@@ -79,10 +80,10 @@ def changed_files(repo: Path, parent: str, fix: str) -> list[tuple[str, str, str
 
 
 def old_ranges(repo: Path, parent: str, fix: str, path: str, deleted: bool) -> list[tuple[int, int]]:
-    """补丁在父版本文件里覆盖的行区间 [(start, count)]。
+    """Line ranges [(start, count)] that the patch covers in the parent version of the file.
 
-    count == 0 表示纯插入：改为取插入点前一行（start，最小 1）作为上下文代理，
-    该行的 blame 时间给出「这段代码所在位置有多老」，是引入时间的上界。
+    count == 0 means a pure insertion: the line before the insertion point (start, at least 1) is used as a
+    context proxy, and that line's blame time gives "how old this region is", an upper bound on the introduction time.
     """
     if deleted:
         n = len(blame(repo, parent, path))
@@ -106,7 +107,7 @@ _blame_cache: dict[tuple[str, str], list[tuple[str, int]]] = {}
 
 
 def blame(repo: Path, rev: str, path: str) -> list[tuple[str, int]]:
-    """按行返回 [(commit, committer_time)]，下标 0 对应第 1 行。"""
+    """Returns [(commit, committer_time)] per line, index 0 being line 1."""
     key = (str(repo), f"{rev}:{path}")
     if key in _blame_cache:
         return _blame_cache[key]
@@ -134,14 +135,14 @@ def blame(repo: Path, rev: str, path: str) -> list[tuple[str, int]]:
 
 
 def analyse(repo: Path, fix: str) -> dict:
-    """返回 {status, intro_commit, intro_time, fix_time}。"""
+    """Returns {status, intro_commit, intro_time, fix_time}."""
     try:
         parent = git(repo, "rev-parse", f"{fix}^").strip()
     except RuntimeError:
         return {"status": "no_parent"}
     fix_time = commit_time(repo, fix)
-    best = None      # 真实旧行：(time, commit)
-    best_ctx = None  # 纯插入的上下文代理
+    best = None      # real old lines: (time, commit)
+    best_ctx = None  # context proxy for pure insertions
     scanned = 0
     for status, old, _new in changed_files(repo, parent, fix):
         if status not in ("M", "D", "R", "T"):
@@ -150,7 +151,7 @@ def analyse(repo: Path, fix: str) -> dict:
         if not lines:
             continue
         for start, count in old_ranges(repo, parent, fix, old, status == "D"):
-            if count == 0:  # 纯插入：拿插入点前一行做代理
+            if count == 0:  # pure insertion: use the line before the insertion point as a proxy
                 ln = max(1, start)
                 if 1 <= ln <= len(lines):
                     sha, t = lines[ln - 1]
@@ -184,7 +185,7 @@ def main() -> int:
     ap.add_argument("--fig", type=Path)
     ap.add_argument("--apps", default=",".join(APPS))
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--fig-only", action="store_true", help="跳过 SZZ，只按已有 CSV 重画")
+    ap.add_argument("--fig-only", action="store_true", help="skip SZZ and only redraw from the existing CSV")
     args = ap.parse_args()
 
     if args.fig_only:
@@ -270,7 +271,7 @@ def write_cdf(csv_path: Path, fig: Path, out_dir: Path) -> None:
         curve.append((x_max, 1.0))
         pts[k] = (curve, n)
 
-    # 采样成 CSV，便于复核
+    # sample into a CSV for rechecking
     with open(out_dir / "lifecycle_cdf.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["day", "shared_memory_cdf", "message_passing_cdf"])
@@ -302,7 +303,7 @@ PAPER = {
 
 def render_svg(pts, x_max: int) -> str:
     W, H = 760, 430
-    L, R, T, B = 90, 720, 70, 350  # 绘图区
+    L, R, T, B = 90, 720, 70, 350  # plotting area
     def sx(x): return L + (R - L) * x / max(1, x_max)
     def sy(y): return B - (B - T) * y
 
@@ -335,7 +336,7 @@ def render_svg(pts, x_max: int) -> str:
     colors = {"shared_memory": "#c53030", "message_passing": "#2b6cb0"}
     labels = {"shared_memory": "shared memory", "message_passing": "message passing"}
 
-    # 论文原图（从 PDF 矢量路径反解，每 100 天一个采样点）作为虚线参考
+    # the paper's original figure (re-solved from PDF vector paths, one sample per 100 days) as a dashed reference
     for k, vals in PAPER.items():
         d = f'M {sx(0):.1f} {sy(vals[0]):.1f} '
         d += " ".join(f'L {sx(i*100):.1f} {sy(v):.1f}' for i, v in enumerate(vals) if i)

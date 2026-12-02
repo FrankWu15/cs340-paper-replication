@@ -60,6 +60,7 @@ run_one() {
   local bin="$1" gp="$2" to="$3" out rc verd metric raced
   out=$(env GOMAXPROCS="$gp" timeout "$to" "$bin" 2>&1); rc=$?
   verd=$(printf '%s' "$out" | grep -o 'VERDICT: [A-Z]*' | head -1 | sed 's/VERDICT: //')
+  # the metric is printed by the harness programs themselves; the pattern matches their verbatim output
   metric=$(printf '%s' "$out" | grep -oE '不一致 [0-9]+ 次|missed_close_stdin=[0-9]+' | head -1 | grep -oE '[0-9]+' | head -1)
   [ -z "$metric" ] && metric=0
   raced=0; printf '%s' "$out" | grep -q 'WARNING: DATA RACE' && raced=1

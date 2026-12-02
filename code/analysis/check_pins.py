@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""校验 6app/ 里的仓库是否都停在 repo.lock.tsv 记录的那个 commit 上。
+"""Verify that every repository in 6app/ sits on the commit recorded in repo.lock.tsv.
 
-课程评分要求「记录起始 commit」。仓库源码不入库，别人克隆后必须能确认拿到的是同一份
-代码，这个脚本就是那条断言。
+The course rubric requires "recording the starting commit". The upstream sources are not committed, so anyone who clones
+must be able to confirm they have the same code; this script is that assertion.
 
-退出码 0 = 全部对齐；1 = 有偏差（逐条打印差异）。
+Exit code 0 = all aligned; 1 = a deviation exists (differences printed item by item).
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 REPRO = HERE.parent
 PROJECT = REPRO.parent
 LOCK = PROJECT / "data" / "repo.lock.tsv"
-if not LOCK.exists():            # 兼容旧的根级锁文件
+if not LOCK.exists():            # also accept the older root-level lock file
     LOCK = PROJECT / "repo.lock.tsv"
 
 
@@ -38,25 +38,25 @@ def head_of(repo: Path) -> str | None:
 
 def main() -> int:
     if not LOCK.exists():
-        print(f"[x] 找不到 {LOCK}", file=sys.stderr)
+        print(f"[x] cannot find {LOCK}", file=sys.stderr)
         return 1
     rows = list(csv.DictReader(LOCK.open(encoding="utf-8"), delimiter="\t"))
     root = repo_root()
-    print(f"仓库根: {root}\n")
+    print(f"repository root: {root}\n")
     bad = 0
     for r in rows:
         app, want = r["app"], r["commit"]
         got = head_of(root / app)
         if got is None:
-            print(f"[x] {app:<12} 未克隆")
+            print(f"[x] {app:<12} not cloned")
             bad += 1
         elif got != want:
-            print(f"[x] {app:<12} HEAD={got[:12]}  期望 {want[:12]}")
+            print(f"[x] {app:<12} HEAD={got[:12]}  expected {want[:12]}")
             bad += 1
         else:
             print(f"[ok] {app:<12} {got[:12]}")
     print()
-    print(f"{len(rows) - bad}/{len(rows)} 对齐" if bad else f"全部 {len(rows)} 个仓库对齐 repo.lock.tsv")
+    print(f"{len(rows) - bad}/{len(rows)} aligned" if bad else f"all {len(rows)} repositories aligned with repo.lock.tsv")
     return 1 if bad else 0
 
 

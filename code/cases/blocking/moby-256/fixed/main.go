@@ -1,8 +1,8 @@
-// docker#256 修复版 —— 把 stderr 的读取挪到独立 goroutine，两个管道同时被消费。
+// docker#256, fixed version -- move the stderr read into its own goroutine so both pipes are consumed at once.
 //
-// 对应上游补丁 58befe30：stderr 由一个 goroutine 读进 errChan，
-// 读 stdout 的 goroutine 在 copy 结束后从 errChan 取 errText，再 Wait。
-// 子进程永远不会因为 stderr 写满而阻塞。
+// Corresponds to upstream patch 58befe30: stderr is read into errChan by one goroutine,
+// and the goroutine reading stdout takes errText from errChan after the copy finishes, then Waits.
+// The child can never block on a full stderr pipe.
 package main
 
 import (
@@ -31,7 +31,7 @@ func CmdStream(cmd *exec.Cmd) (io.Reader, error) {
 	pipeR, pipeW := io.Pipe()
 	errChan := make(chan []byte)
 	go func() {
-		errText, e := io.ReadAll(stderr) // 与 stdout 并行消费
+		errText, e := io.ReadAll(stderr) // consumed in parallel with stdout
 		if e != nil {
 			errText = []byte("(couldn't fetch stderr)")
 		}

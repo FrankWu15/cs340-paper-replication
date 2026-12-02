@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""extract_fig23.py — 从论文 PDF 里反解 Figure 2 / Figure 3 的曲线数值。
+"""extract_fig23.py -- reverse-engineer the curve values of the paper's Figure 2 / Figure 3 from the PDF.
 
-论文没有给 Fig 2/3 的数据表，只有图。要判断"我们的曲线和论文像不像"，
-只能把图里的折线还原成数字。做法与 Fig 4 那次一致（get_drawings 取矢量路径）：
+The paper gives no data table for Fig 2/3, only the figures. To judge "are our curves like the paper's",
+the polylines have to be turned back into numbers. The approach matches the one used for Fig 4 (pull vector paths with get_drawings):
 
-    1. 用 y 轴刻度标签（0, 0.2, … 1）与 x 轴刻度标签（15−02 … 18−05）
-       做最小二乘标定，建立"像素 → 数据值"的线性映射；
-    2. 取图框内 items ≥ 10 的描边路径，逐点映射成 (季度序号, 比例)；
-    3. 颜色 → 应用由图例色块的位置确定。
+    1. calibrate by least squares against the y-axis tick labels (0, 0.2, ... 1) and x-axis tick labels (15−02 ... 18−05),
+       establishing a linear "pixel -> data value" mapping;
+    2. take stroked paths inside the panel with items >= 10 and map each point to (quarter index, proportion);
+    3. map colour -> application from the legend swatch positions.
 
-注意两处不可解：
-    * Docker 与 etcd 在图例里都是纯黑 (0,0,0)，两条黑线无法仅凭颜色区分；
-    * BoltDB 的绿线在 Fig 2 里只画出一段（x 158→214），其余区间被别的线盖住，
-      pymupdf 仍然只返回可见段。
-因此本脚本输出的是"可辨识曲线"的近似值，精度约 ±0.02（约 1.5 px）。
+Two things cannot be resolved:
+    * Docker and etcd are both solid black (0,0,0) in the legend, so the two black lines cannot be told apart by colour alone;
+    * BoltDB's green line is drawn only for one stretch in Fig 2 (x 158->214); elsewhere it is covered by other lines and
+      pymupdf still returns only the visible segment.
+So this script outputs approximations of the "identifiable curves", accurate to about ±0.02 (roughly 1.5 px).
 
-用法：
+Usage:
     python extract_fig23.py --pdf ../../go-study.pdf --panel 2 --out fig2_paper.csv
 """
 from __future__ import annotations
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pymupdf
 
-# 两个面板的横向范围（由图例色块与折线 rect 实测）
+# horizontal extents of the two panels (measured from the legend swatches and polyline rects)
 PANELS = {
     "2": {"x0": 88.0, "x1": 220.0, "y0": 80.0, "y1": 158.0, "lab_x": 70.0, "lab_xmax": 82.0},
     "3": {"x0": 255.0, "x1": 386.0, "y0": 80.0, "y1": 152.0, "lab_x": 239.0, "lab_xmax": 252.0},
@@ -38,7 +38,7 @@ XLAB = re.compile(r"^1[5-8][−-]\d\d$")
 
 
 def fit(pairs):
-    """最小二乘 y = a + b*x，返回 (a, b, rms)。"""
+    """Least squares y = a + b*x, returns (a, b, rms)."""
     n = len(pairs)
     sx = sum(p[0] for p in pairs)
     sy = sum(p[1] for p in pairs)
@@ -54,7 +54,7 @@ def fit(pairs):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pdf", required=True)
-    ap.add_argument("--page", type=int, default=5, help="1-based 页码")
+    ap.add_argument("--page", type=int, default=5, help="1-based page number")
     ap.add_argument("--panel", choices=["2", "3"], required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
@@ -63,7 +63,7 @@ def main() -> int:
     page = doc[args.page - 1]
     box = PANELS[args.panel]
 
-    # ---- 标定：y 轴用刻度标签中心，x 轴用刻度标签中心
+    # ---- calibration: y axis from tick label centres, x axis from tick label centres
     y_pairs, x_pairs = [], []
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
@@ -79,19 +79,19 @@ def main() -> int:
                     if box["x0"] - 10 <= cx <= box["x1"] + 10:
                         x_pairs.append((cx, t))
 
-    y_pairs.sort(key=lambda p: p[1], reverse=True)   # 值大在上（y 小）
+    y_pairs.sort(key=lambda p: p[1], reverse=True)   # larger value on top (smaller y)
     if len(y_pairs) < 5 or len(x_pairs) < 10:
-        print(f"[x] 标定点不足: y={len(y_pairs)} x={len(x_pairs)}")
+        print(f"[x] too few calibration points: y={len(y_pairs)} x={len(x_pairs)}")
         return 1
     a0, b0, rms0 = fit([(v, y) for v, y in y_pairs])
-    # y = a0 + b0*v  →  v = (y - a0)/b0
-    print(f"[calib] y轴: y = {a0:.2f} + {b0:.2f}*v  rms={rms0:.2f}px  n={len(y_pairs)}")
-    print("[calib] v=1 像素 y=%.2f, v=0 像素 y=%.2f" % (a0 + b0, a0))
+    # y = a0 + b0*v  ->  v = (y - a0)/b0
+    print(f"[calib] y axis: y = {a0:.2f} + {b0:.2f}*v  rms={rms0:.2f}px  n={len(y_pairs)}")
+    print("[calib] v=1 at pixel y=%.2f, v=0 at pixel y=%.2f" % (a0 + b0, a0))
 
     x_pairs.sort()
     idx = list(range(len(x_pairs)))
     ax_, bx_, rmsx = fit(list(zip(idx, [p[0] for p in x_pairs])))
-    print(f"[calib] x轴: x = {ax_:.2f} + {bx_:.2f}*i  rms={rmsx:.2f}px  n={len(x_pairs)}")
+    print(f"[calib] x axis: x = {ax_:.2f} + {bx_:.2f}*i  rms={rmsx:.2f}px  n={len(x_pairs)}")
 
     def to_v(y: float) -> float:
         return (y - a0) / b0
@@ -127,7 +127,7 @@ def main() -> int:
         w = csv.DictWriter(f, fieldnames=["panel", "color", "n", "points"])
         w.writeheader()
         w.writerows(rows)
-    print(f"[done] {len(rows)} 条曲线 -> {out}")
+    print(f"[done] {len(rows)} curves -> {out}")
     return 0
 
 

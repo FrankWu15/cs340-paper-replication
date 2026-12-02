@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""P0 阶段：解析论文 artifact，把三类材料拼成可用的数据表。
+"""P0 stage: parse the paper artifact and assemble the three input kinds into usable data tables.
 
-输入（--artifact 指向解压出来的 go-concurrency-bugs-master）:
-    blocking-bugs/{app}/*.txt       83 个修复补丁
-    non-blocking-bugs/{app}/*.txt   86 个修复补丁
-    bug table.xlsx                  3 个工作表：application / blocking / non-blocking
+Inputs (--artifact points at the extracted go-concurrency-bugs-master):
+    blocking-bugs/{app}/*.txt       83 fix patches
+    non-blocking-bugs/{app}/*.txt   86 fix patches
+    bug table.xlsx                  3 worksheets: application / blocking / non-blocking
 
-输出（--outdir，默认 repro/data）:
-    bug_table_application.csv       论文 Table 1 的原始数据（6 个项目）
-    bug_table_blocking.csv          85 条阻塞型 bug 标注
-    bug_table_non_blocking.csv      86 条非阻塞型 bug 标注
-    bugs_master.csv                 171 行主表（P1/P4 的唯一入口）
-    artifact_manifest.csv           169 个补丁清单（补丁 ↔ bug 的关联）
-    p0_artifact_checks.md           一致性校验报告
+Outputs (--outdir, default repro/data):
+    bug_table_application.csv       raw data of the paper's Table 1 (6 projects)
+    bug_table_blocking.csv          85 blocking-bug annotations
+    bug_table_non_blocking.csv      86 non-blocking-bug annotations
+    bugs_master.csv                 171-row master table (the single entry point for P1/P4)
+    artifact_manifest.csv           manifest of 169 patches (patch <-> bug linkage)
+    p0_artifact_checks.md           consistency check report
 
-xlsx 的三个坑（本脚本已处理）:
-  1. 两张表末尾有一整块「按项目汇总 + sum:」的统计区，不是数据行；
-  2. boltdb#392 / boltdb#240 两行的 BugID 被填进了 commit hash 列（这两个 bug 没有修复 commit）；
-  3. 表头有重名列（两处 Misc），需要自动加后缀。
+Three pitfalls of the xlsx (all handled here):
+  1. both sheets end in a block "per-project summary + sum:" which is not data;
+  2. in the rows boltdb#392 / boltdb#240 the BugID was put into the commit-hash column (these two bugs have no fix commit);
+  3. the header has duplicate column names (two "Misc"), so suffixes are added automatically.
 
-不依赖 openpyxl：xlsx 本质是 zip + XML，用标准库直接解析。
+No openpyxl dependency: an xlsx is just zip + XML, parsed with the standard library.
 """
 from __future__ import annotations
 
@@ -54,10 +54,10 @@ def pkg_name(v: str) -> str:
     return APP_ALIAS.get(v, v)
 
 
-# ---------------- xlsx 解析 ----------------
+# ---------------- xlsx parsing ----------------
 
 def read_xlsx(path: Path) -> dict[str, list[dict[str, str]]]:
-    """返回 {工作表名: [ {列字母: 值}, ... ]}，第 1 行为表头。"""
+    """Returns {sheet name: [ {column letter: value}, ... ]}, with row 1 as the header."""
     z = zipfile.ZipFile(path)
     shared: list[str] = []
     if "xl/sharedStrings.xml" in z.namelist():
@@ -107,10 +107,10 @@ def col_index(col: str) -> int:
 
 def to_dicts(rows: list[dict[str, str]], header_idx: int = 0,
              sub_idx: int | None = None) -> tuple[list[str], list[dict[str, str]]]:
-    """表头映射成唯一字段名；去掉全空行。
+    """Maps the header to unique field names; drops all-empty rows.
 
-    部分工作表是多行表头（application 的 A1 是标题 "table 1"，真正的表头在第 2 行，
-    第 3 行是子表头 "# deadlock / #non-deadlock"），所以支持指定 header_idx / sub_idx。
+    Some sheets have multi-row headers (application's A1 is the title "table 1", the real header is row 2,
+    and row 3 is the sub-header "# deadlock / #non-deadlock"), hence the optional header_idx / sub_idx.
     """
     if len(rows) <= header_idx:
         return [], []
@@ -146,7 +146,7 @@ def excel_serial_to_date(v: str) -> str:
     return v
 
 
-# ---------------- 补丁解析 ----------------
+# ---------------- patch parsing ----------------
 
 def parse_patch(path: Path) -> dict:
     text = path.read_text(encoding="utf-8", errors="replace")
@@ -177,7 +177,7 @@ def parse_patch(path: Path) -> dict:
     }
 
 
-# ---------------- 主流程 ----------------
+# ---------------- main flow ----------------
 
 def main() -> int:
     here = Path(__file__).resolve()
@@ -191,10 +191,10 @@ def main() -> int:
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     if not (art / "bug table.xlsx").exists():
-        raise SystemExit(f"[x] 找不到 artifact: {art}")
+        raise SystemExit(f"[x] artifact not found: {art}")
 
     sheets = read_xlsx(art / "bug table.xlsx")
-    print("[.] 工作表:", list(sheets))
+    print("[.] worksheets:", list(sheets))
 
     def dump(name: str, fields: list[str], rows: list[dict]) -> Path:
         fn = outdir / name
@@ -204,7 +204,7 @@ def main() -> int:
             w.writerows(rows)
         return fn
 
-    # ---- 1) application（Table 1）----
+    # ---- 1) application (Table 1) ----
     a_fields, a_rows = to_dicts(sheets.get("application", []), header_idx=1, sub_idx=2)
     a_rows = [r for r in a_rows
               if (r.get("app.") or "").strip() and (r.get("Stars") or "").strip().isdigit()]
@@ -213,9 +213,9 @@ def main() -> int:
         for f in date_fields:
             r[f] = excel_serial_to_date(r.get(f, ""))
     dump("bug_table_application.csv", a_fields, a_rows)
-    print(f"    application: {len(a_rows)} 个项目")
+    print(f"    application: {len(a_rows)} projects")
 
-    # ---- 2) blocking / non-blocking 标注 ----
+    # ---- 2) blocking / non-blocking annotations ----
     tables: dict[str, list[dict]] = {}
     for sheet, behavior in (("blocking", "blocking"), ("non-blocking", "non-blocking")):
         fields, rows = to_dicts(sheets.get(sheet, []))
@@ -225,12 +225,12 @@ def main() -> int:
             c = (r.get("BugID") or "").strip()
             if c.lower() == "none":
                 c = ""
-            # 坑 2：BugID 被填进了 commit hash 列（这两个 bug 没有修复 commit）
+            # pitfall 2: the BugID was put into the commit-hash column (these two bugs have no fix commit)
             if BUGID_RE.match(b) and not BUGID_RE.match(c):
                 b, c = "", b
                 r["BugID"] = c
                 r["commit hash"] = ""
-            # 数据行判定：有 40 位 commit hash，或有 BugID（表尾汇总行两者都没有）
+            # data-row test: a 40-char commit hash, or a BugID (the trailing summary rows have neither)
             is_sha = bool(SHA_RE.match(b.lower()))
             if not is_sha and not BUGID_RE.match(c):
                 continue
@@ -240,11 +240,11 @@ def main() -> int:
             clean.append(r)
         tables[behavior] = clean
         dump(f"bug_table_{sheet.replace('-', '_')}.csv", fields + ["_sha", "_behavior", "uid"], clean)
-        print(f"    {sheet}: {len(clean)} 条"
-              f"（无 commit hash {sum(1 for r in clean if not r['_sha'])}，"
-              f"无 BugID {sum(1 for r in clean if not r.get('BugID'))}）")
+        print(f"    {sheet}: {len(clean)} rows"
+              f" (no commit hash {sum(1 for r in clean if not r['_sha'])},"
+              f" no BugID {sum(1 for r in clean if not r.get('BugID'))})")
 
-    # ---- 3) 补丁 ----
+    # ---- 3) patches ----
     patches = []
     for behavior, sub in (("blocking", "blocking-bugs"), ("non-blocking", "non-blocking-bugs")):
         for p in sorted((art / sub).rglob("*.txt")):
@@ -257,9 +257,9 @@ def main() -> int:
             })
             patches.append(rec)
     nb = sum(1 for p in patches if p["behavior"] == "blocking")
-    print(f"[.] 补丁: {len(patches)} 个（blocking {nb} / non-blocking {len(patches)-nb}）")
+    print(f"[.] patches: {len(patches)} (blocking {nb} / non-blocking {len(patches)-nb})")
 
-    # ---- 4) 关联：补丁 ↔ bug ----
+    # ---- 4) linkage: patch <-> bug ----
     bug_by_sha12 = {}
     for r in tables["blocking"] + tables["non-blocking"]:
         if r["_sha"]:
@@ -284,9 +284,9 @@ def main() -> int:
         })
     dump("artifact_manifest.csv", list(manifest[0].keys()), manifest)
     unmatched = [m["fix_commit"] for m in manifest if m["matched"] == "0"]
-    print(f"[ok] artifact_manifest.csv: {len(manifest)} 行（未匹配 {len(unmatched)}）")
+    print(f"[ok] artifact_manifest.csv: {len(manifest)} rows ({len(unmatched)} unmatched)")
 
-    # ---- 5) 171 行主表 ----
+    # ---- 5) 171-row master table ----
     patch_by_sha32 = {p["fix_commit"].lower(): p for p in patches}
     master = []
     for r in tables["blocking"] + tables["non-blocking"]:
@@ -308,44 +308,44 @@ def main() -> int:
             "notes": "",
         })
     dump("bugs_master.csv", list(master[0].keys()), master)
-    print(f"[ok] bugs_master.csv: {len(master)} 行（有补丁 {sum(1 for m in master if m['has_patch']=='1')}）")
+    print(f"[ok] bugs_master.csv: {len(master)} rows (with patch {sum(1 for m in master if m['has_patch']=='1')})")
 
-    # ---- 5b) P4 的复现目标：作者标记 Reproduced?=1 的 bug ----
+    # ---- 5b) P4 reproduction targets: bugs the authors marked Reproduced?=1 ----
     targets = [m for m in master if m["reproduced"] == "1"]
     dump("repro_targets.csv",
          ["uid", "bug_id", "app", "behavior", "fix_commit", "has_patch", "patch_file", "cause_group"],
          targets)
     nb_t = sum(1 for m in targets if m["behavior"] == "blocking")
-    print(f"[ok] repro_targets.csv: {len(targets)} 条（blocking {nb_t} / non-blocking {len(targets)-nb_t}）")
+    print(f"[ok] repro_targets.csv: {len(targets)} rows (blocking {nb_t} / non-blocking {len(targets)-nb_t})")
 
-    # ---- 6) 校验报告 ----
+    # ---- 6) check report ----
     def counts(rows, col):
         return Counter((r.get(col) or "").strip() for r in rows)
 
-    lines = ["# P0 artifact 一致性校验", "",
-             f"- artifact：`{art}`",
-             f"- 生成时间：{dt.datetime.now():%Y-%m-%d %H:%M}", "",
-             "## 数量对账", "", "| 项 | 本仓库解析 | 论文 | 差异 |", "|---|---|---|---|"]
+    lines = ["# P0 artifact consistency check", "",
+             f"- artifact: `{art}`",
+             f"- generated at: {dt.datetime.now():%Y-%m-%d %H:%M}", "",
+             "## Count reconciliation", "", "| Item | Parsed here | Paper | Delta |", "|---|---|---|---|"]
     bl, nbl = tables["blocking"], tables["non-blocking"]
-    lines.append(f"| blocking bug 行 | {len(bl)} | 85 | {len(bl)-85:+d} |")
-    lines.append(f"| non-blocking bug 行 | {len(nbl)} | 86 | {len(nbl)-86:+d} |")
-    lines.append(f"| 合计 | {len(bl)+len(nbl)} | 171 | {len(bl)+len(nbl)-171:+d} |")
-    lines.append(f"| 补丁文件 | {len(patches)} | — | — |")
-    lines.append(f"| 无补丁的 bug | {sum(1 for m in master if m['has_patch']=='0')} | — | — |")
-    lines.append(f"| 唯一 uid | {len({m['uid'] for m in master})} | 171 | {len({m['uid'] for m in master})-171:+d} |")
-    lines.append(f"| 有 BugID 的行 | {sum(1 for m in master if m['bug_id'])} | — | — |")
+    lines.append(f"| blocking bug rows | {len(bl)} | 85 | {len(bl)-85:+d} |")
+    lines.append(f"| non-blocking bug rows | {len(nbl)} | 86 | {len(nbl)-86:+d} |")
+    lines.append(f"| total | {len(bl)+len(nbl)} | 171 | {len(bl)+len(nbl)-171:+d} |")
+    lines.append(f"| patch files | {len(patches)} | — | — |")
+    lines.append(f"| bugs without a patch | {sum(1 for m in master if m['has_patch']=='0')} | — | — |")
+    lines.append(f"| unique uid | {len({m['uid'] for m in master})} | 171 | {len({m['uid'] for m in master})-171:+d} |")
+    lines.append(f"| rows with a BugID | {sum(1 for m in master if m['bug_id'])} | — | — |")
     lines.append("")
 
-    lines += ["## Reproduced? 分布（P4 的 ground truth）", "",
-              "| 分组 | 标 1 | 标 0 | 空白 | 论文 |", "|---|---|---|---|---|"]
+    lines += ["## Reproduced? distribution (P4's ground truth)", "",
+              "| Group | Marked 1 | Marked 0 | Blank | Paper |", "|---|---|---|---|---|"]
     for name, rows, paper in (("blocking", bl, 21), ("non-blocking", nbl, 20)):
         c = counts(rows, "Reproduced?")
         lines.append(f"| {name} | {c.get('1',0)} | {c.get('0',0)} | {c.get('',0)} | {paper} |")
     lines.append("")
 
-    lines += ["## 致因维度自校验（论文核心结论）", "",
-              "口径：一行同时标了 shared 和 message 时按 message 计（论文即如此，共 1 行：kubernetes#11298）。",
-              "", "| 分组 | shared_memory | message_passing | 合计 | 论文 |", "|---|---|---|---|---|"]
+    lines += ["## Self-check of the cause dimension (the paper's core conclusion)", "",
+              "Rule: when a row marks both shared and message, it counts as message (as the paper does; 1 such row: kubernetes#11298).",
+              "", "| Group | shared_memory | message_passing | Total | Paper |", "|---|---|---|---|---|"]
     for name, rows in (("blocking", bl), ("non-blocking", nbl)):
         ms = sum(1 for r in rows if (r.get("message") or "").strip() == "1")
         sh = sum(1 for r in rows if (r.get("message") or "").strip() != "1"
@@ -356,40 +356,40 @@ def main() -> int:
         lines.append(f"| {name} | {sh} | {ms} | {sh+ms} | {paper} |")
         if both:
             pct = 100.0 * ms / (sh + ms)
-            lines.append(f"| （其中混合型 {both} 行，message 占比 {pct:.1f}%） | | | | |")
+            lines.append(f"| (of which {both} mixed rows, message share {pct:.1f}%) | | | | |")
     lines.append("")
 
-    lines += ["## 与论文的口径差异（需在报告中披露）", ""]
+    lines += ["## Where our rules differ from the paper (must be disclosed in the report)", ""]
     nopatch = [m for m in master if m["has_patch"] == "0"]
     lines.append(
-        f"1. **补丁 169 个 vs bug 171 个**：{len(nopatch)} 个 BoltDB blocking bug 在表里没有 commit hash"
-        "（作者把 BugID 直接填进了 commit hash 列），所以没有独立补丁。"
-        "这两个恰好就是论文中内置 deadlock detector 唯二能检出的 bug。"
+        f"1. **169 patches vs 171 bugs**: {len(nopatch)} BoltDB blocking bugs have no commit hash in the table"
+        " (the authors put the BugID straight into the commit-hash column), so there is no standalone patch."
+        " These two happen to be exactly the only two bugs the paper's built-in deadlock detector could catch."
     )
     dup_uid = Counter(m["uid"] for m in master)
     dups = {k: v for k, v in dup_uid.items() if v > 1}
     lines.append(
-        f"2. **171 行对应 {len(dup_uid)} 个唯一 uid**：{sum(dups.values())-len(dups)} 行是同一 bug 的多处修复"
-        f"（{', '.join(f'{k}×{v}' for k, v in dups.items())}），统计'bug 数'时需按 uid 去重。"
+        f"2. **171 rows correspond to {len(dup_uid)} unique uids**: {sum(dups.values())-len(dups)} rows are several fixes of the same bug"
+        f" ({', '.join(f'{k}×{v}' for k, v in dups.items())}), so counting 'number of bugs' must deduplicate by uid."
     )
     nb_hit = sum(1 for m in master if m["behavior"] == "non-blocking" and m["reproduced"] == "1")
     lines.append(
-        f"3. **Reproduced?=1 共 {sum(1 for m in master if m['reproduced']=='1')} 条**（blocking 21 + non-blocking {nb_hit}），"
-        "论文说的 41 = 21 + 20，non-blocking 多出 3 条；推测论文的 20 是'进入 detector 评测'的子集，"
-        "P4 以 `repro_targets.csv` 为准，P5 再按论文口径筛。"
+        f"3. **Reproduced?=1 covers {sum(1 for m in master if m['reproduced']=='1')} rows** (blocking 21 + non-blocking {nb_hit}),"
+        " while the paper's 41 = 21 + 20, so non-blocking has 3 extra; the guess is that the paper's 20 is the subset"
+        " 'entered into detector evaluation'. P4 follows `repro_targets.csv`, and P5 filters again by the paper's rule."
     )
     lines.append("")
 
 
     if nopatch:
-        lines += [f"## 无独立补丁的 bug（{len(nopatch)} 条）", "",
+        lines += [f"## Bugs without a standalone patch ({len(nopatch)} rows)", "",
                   "| BugID | app | behavior | Reproduced |", "|---|---|---|---|"]
         for m in nopatch:
-            lines.append(f"| {m['bug_id']} | {m['app']} | {m['behavior']} | {m['reproduced'] or '(空)'} |")
+            lines.append(f"| {m['bug_id']} | {m['app']} | {m['behavior']} | {m['reproduced'] or '(blank)'} |")
         lines.append("")
 
     if unmatched:
-        lines += [f"## 未匹配到标注行的补丁（{len(unmatched)} 个）", ""]
+        lines += [f"## Patches with no matching annotation row ({len(unmatched)})", ""]
         lines += [f"- `{s}`" for s in unmatched]
         lines.append("")
 

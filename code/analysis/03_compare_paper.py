@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""P2 收尾：把 static_*.json 的结果与论文 Table 2 / Table 4 逐格对照。
+"""P2 wrap-up: compare the static_*.json results cell by cell against the paper's Table 2 / Table 4.
 
-论文数字来源：go-study.pdf 第 4 页（ASPLOS'19 原文）。
-表格列顺序经 pypdf 的 visitor_text 取得每个单元格的 (x, y) 坐标后核验：
+Paper numbers come from go-study.pdf page 4 (the ASPLOS'19 original).
+The column order was verified with pypdf's visitor_text, taking each cell's (x, y) coordinates:
   Table 2: Application | Normal F. | Anonymous F. | Total | Per KLOC
   Table 4: Application | Mutex | atomic | Once | WaitGroup | Cond | chan | Misc. | Total
-注意 Table 4 表头与数据列 x 坐标逐一对齐（363.9/387.3/412.1/431.4/469.7/491.7/512.1），
-不存在 atomic/Once 错位的可能。
+Note that Table 4's header and data columns align one-for-one in x (363.9/387.3/412.1/431.4/469.7/491.7/512.1),
+so an atomic/Once misalignment is not possible.
 
-用法:
+Usage:
     python scripts/03_compare_paper.py --static-dir out \
         --out out/table2_table4_compare.md
 """
@@ -21,8 +21,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPRO = HERE.parent
 
-# ---- 论文原表（go-study.pdf p.4）----
-# 键名顺序即表格列顺序，勿改。
+# ---- the paper's tables (go-study.pdf p.4) ----
+# Key order is the column order; do not change it.
 PAPER_T2 = {
     "docker": {"normal": 33, "anon": 112, "total": 145, "per_kloc": 0.18},
     "kubernetes": {"normal": 301, "anon": 233, "total": 534, "per_kloc": 0.23},
@@ -32,7 +32,7 @@ PAPER_T2 = {
     "boltdb": {"normal": 2, "anon": 0, "total": 2, "per_kloc": 0.22},
 }
 
-# 百分比 + 总绝对数；绝对数 = round(pct * total)
+# Percentages plus total absolute count; absolute = round(pct * total)
 PAPER_T4 = {
     "docker": {
         "pct": [62.62, 1.06, 4.75, 1.70, 0.99, 27.87, 0.99],
@@ -73,7 +73,7 @@ LABEL = {
 
 
 def our_row(d: dict) -> list[int]:
-    """按 Table 4 列顺序取我们的绝对值。"""
+    """Our absolute counts in Table 4's column order."""
     r = d["raw_counts"]
     return [
         r["lock_calls"],
@@ -105,19 +105,19 @@ def main() -> int:
     for app in ORDER:
         p = sdir / f"static_{app}.json"
         if not p.exists():
-            print(f"[!] 缺少 {p}，跳过 {app}")
+            print(f"[!] missing {p}, skipping {app}")
             continue
         data[app] = json.loads(p.read_text(encoding="utf-8"))
 
     L: list[str] = []
-    L.append("# P2 与论文 Table 2 / Table 4 逐格对照\n")
-    L.append("论文数字取自 `go-study.pdf` 第 4 页原文。列顺序已用 PDF 文本坐标核验")
-    L.append("（Table 4 表头的 x 坐标 363.9 / 387.3 / 412.1 / 431.4 / 469.7 / 491.7 / 512.1")
-    L.append("与各数据列一一对应），不存在列错位。\n")
+    L.append("# P2 cell-by-cell comparison with the paper's Table 2 / Table 4\n")
+    L.append("Paper numbers come from the original text of `go-study.pdf` page 4. The column order was verified from PDF text coordinates")
+    L.append("(Table 4 header x coordinates 363.9 / 387.3 / 412.1 / 431.4 / 469.7 / 491.7 / 512.1")
+    L.append("correspond one-for-one to the data columns), so no column is misaligned.\n")
 
     # ---------- Table 2 ----------
-    L.append("## 1. Table 2：goroutine 创建点\n")
-    L.append("| 项目 | Normal 论文/本文 | Anonymous 论文/本文 | Total 论文/本文 | 偏差 | Per KLOC 论文/本文 | 偏差 |")
+    L.append("## 1. Table 2: goroutine creation sites\n")
+    L.append("| Project | Normal paper/ours | Anonymous paper/ours | Total paper/ours | Delta | Per KLOC paper/ours | Delta |")
     L.append("|---|---|---|---|---|---|---|")
     t2_tot_dev = []
     for app in ORDER:
@@ -137,11 +137,11 @@ def main() -> int:
             f"| {p['per_kloc']:.2f} / {ours_k:.3f} | {dev(p['per_kloc'], ours_k)} |"
         )
     L.append("")
-    L.append(f"Total 列平均绝对偏差 **{sum(t2_tot_dev)/len(t2_tot_dev)*100:.1f}%**。\n")
+    L.append(f"Average absolute deviation of the Total column: **{sum(t2_tot_dev)/len(t2_tot_dev)*100:.1f}%**.\n")
 
     # ---------- Table 4 ----------
-    L.append("## 2. Table 4：并发原语使用\n")
-    L.append("下表为**绝对次数**（论文值由 `百分比 × Total` 还原，四舍五入，故各项之和可能差 1）。\n")
+    L.append("## 2. Table 4: concurrency primitive usage\n")
+    L.append("The table below gives **absolute counts** (paper values recovered as `percentage × Total`, rounded, so per-row sums may be off by 1).\n")
     for app in ORDER:
         if app not in data:
             continue
@@ -152,19 +152,19 @@ def main() -> int:
         L.append(f"### {LABEL[app]}\n")
         L.append("| | " + " | ".join(COLS) + " | Total |")
         L.append("|---" * (len(COLS) + 2) + "|")
-        L.append("| 论文 | " + " | ".join(str(v) for v in paper_abs) + f" | {p['total']} |")
-        L.append("| 本文 | " + " | ".join(str(v) for v in ours) + f" | {d['primitives_total']} |")
+        L.append("| paper | " + " | ".join(str(v) for v in paper_abs) + f" | {p['total']} |")
+        L.append("| ours | " + " | ".join(str(v) for v in ours) + f" | {d['primitives_total']} |")
         L.append(
-            "| 偏差 | "
+            "| delta | "
             + " | ".join(dev(a, b) for a, b in zip(paper_abs, ours))
             + f" | {dev(p['total'], d['primitives_total'])} |"
         )
         L.append("")
 
-    # ---------- 列级汇总 ----------
-    L.append("### 列级偏差汇总\n")
-    L.append("逐仓库相对偏差的平均（论文值 <5 的仓库跳过，避免小数字放大噪声）。\n")
-    L.append("| 列 | 论文合计 | 本文合计 | 合计偏差 | 逐仓库平均绝对偏差 | 可比性 |")
+    # ---------- column-level summary ----------
+    L.append("### Column-level delta summary\n")
+    L.append("Average of per-repository relative deviations (repositories with a paper value <5 are skipped, to avoid small numbers amplifying noise).\n")
+    L.append("| Column | Paper total | Our total | Total delta | Per-repo average absolute delta | Comparability |")
     L.append("|---|---|---|---|---|---|")
     col_stats = []
     for i, col in enumerate(COLS):
@@ -180,7 +180,7 @@ def main() -> int:
             if p_abs >= 5:
                 devs.append(abs(o_abs - p_abs) / p_abs)
         avg = sum(devs) / len(devs) if devs else 0.0
-        verdict = "可复现" if avg < 0.15 else ("部分" if avg < 0.35 else "不可比")
+        verdict = "reproducible" if avg < 0.15 else ("partial" if avg < 0.35 else "not comparable")
         L.append(
             f"| {col} | {p_sum} | {o_sum} | {dev(p_sum, o_sum)} "
             f"| {avg*100:.1f}% | {verdict} |"
@@ -188,25 +188,25 @@ def main() -> int:
         col_stats.append((col, avg))
     L.append("")
 
-    # 观察：Once / atomic 的异常
-    L.append("### 关于 Once 与 atomic 两列\n")
-    L.append("这两列偏差不是随机的，而是**呈现系统性镜像**：论文的 `atomic` 列与我们统计的\n"
-             "`sync.Once` 使用次数在 6/6 个仓库上都接近（Docker 15↔14、K8s 48↔45、etcd 13↔11、\n"
-             "CRDB 16↔13、gRPC 9↔9、BoltDB 1↔1，平均偏差约 8%），而论文的 `Once` 列比我们的\n"
-             "`sync.Once` 大 5~10 倍。\n")
-    L.append("**排版错位可以排除**：pypdf 取得 Table 4 表头各词的 x 坐标依次为")
-    L.append("363.9 / 387.3 / 412.1 / 431.4 / 469.7 / 491.7 / 512.1，与六行数据的各列")
-    L.append("x 坐标逐一对齐（如 Docker 行 364.5 / 390.3 / 412.3 / 441.1 / 470.3 / 489.9 / 512.4）。")
-    L.append("所以只可能是**论文统计脚本的归类与常规理解不同**（例如把 `sync.Once` 归到 atomic 列、")
-    L.append("把另一类原语归到 Once 列）。本文没有原作者的脚本，无法判定具体规则，")
-    L.append("因此 `Once` 与 `atomic` 两列标注为「不可比」，不作为复现结论的一部分。")
-    L.append("`WaitGroup` 与 `Cond` 两列同样存在 1.5~3 倍差异，一并标注为不可比。\n")
-    L.append("**Total 仍然可比**：各列的正负偏差在求和时相互抵消，Total 的偏差（多在 ±9% 内）")
-    L.append("反而小于多数单列的偏差。\n")
+    # observation: the Once / atomic anomaly
+    L.append("### About the Once and atomic columns\n")
+    L.append("The deviations in these two columns are not random but **systematically mirrored**: the paper's `atomic` column is\n"
+             "close to our `sync.Once` usage count on 6/6 repositories (Docker 15↔14, K8s 48↔45, etcd 13↔11,\n"
+             "CRDB 16↔13, gRPC 9↔9, BoltDB 1↔1, average deviation about 8%), while the paper's `Once` column is 5–10 times\n"
+             "our `sync.Once` count.\n")
+    L.append("**Typesetting misalignment can be excluded**: pypdf gives Table 4's header word x coordinates as")
+    L.append("363.9 / 387.3 / 412.1 / 431.4 / 469.7 / 491.7 / 512.1, aligning one-for-one with the data columns of all six rows")
+    L.append("(e.g. the Docker row at 364.5 / 390.3 / 412.3 / 441.1 / 470.3 / 489.9 / 512.4).")
+    L.append("So it can only be that **the authors' counting script classifies things differently from the usual understanding** (for example")
+    L.append("putting `sync.Once` in the atomic column, and some other primitive class in the Once column). We do not have the authors' script and cannot")
+    L.append("determine the exact rule, so the `Once` and `atomic` columns are marked \"not comparable\" and excluded from the reproduction conclusions.")
+    L.append("`WaitGroup` and `Cond` likewise differ by a factor of 1.5–3 and are marked not comparable as well.\n")
+    L.append("**Total remains comparable**: the positive and negative deviations of the columns cancel when summed, so Total's deviation (mostly within ±9%)")
+    L.append("is actually smaller than most single columns'.\n")
 
-    # ---------- 汇总 ----------
-    L.append("## 3. 汇总\n")
-    L.append("| 项目 | Total 论文 | Total 本文 | 偏差 | 论文 LOC(反推) | 本文代码行 | 偏差 |")
+    # ---------- summary ----------
+    L.append("## 3. Summary\n")
+    L.append("| Project | Paper total | Our total | Delta | Paper LOC (back-solved) | Our code lines | Delta |")
     L.append("|---|---|---|---|---|---|---|")
     tot_dev = []
     loc_dev = []
@@ -225,20 +225,20 @@ def main() -> int:
         )
     L.append("")
     L.append(
-        f"- Table 4 Total 平均绝对偏差 **{sum(tot_dev)/len(tot_dev)*100:.1f}%**；"
-        f"LOC 平均绝对偏差 **{sum(loc_dev)/len(loc_dev)*100:.1f}%**。"
+        f"- Table 4 Total average absolute deviation **{sum(tot_dev)/len(tot_dev)*100:.1f}%**; "
+        f"LOC average absolute deviation **{sum(loc_dev)/len(loc_dev)*100:.1f}%**."
     )
-    L.append("- LOC 由 Table 2 的「创建点 ÷ per-KLOC」反推，与本文的「全仓代码行」口径可比。\n")
+    L.append("- LOC is back-solved from Table 2's \"creation sites ÷ per-KLOC\", which is comparable to our \"whole-repository code lines\" rule.\n")
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(L), encoding="utf-8")
     print(f"[ok] -> {out}")
 
-    # stdout 摘要
-    print(f"    Table2 Total 平均偏差 {sum(t2_tot_dev)/len(t2_tot_dev)*100:.1f}%")
-    print(f"    Table4 Total 平均偏差 {sum(tot_dev)/len(tot_dev)*100:.1f}%")
-    print(f"    LOC 平均偏差 {sum(loc_dev)/len(loc_dev)*100:.1f}%")
+    # stdout summary
+    print(f"    Table2 Total average deviation {sum(t2_tot_dev)/len(t2_tot_dev)*100:.1f}%")
+    print(f"    Table4 Total average deviation {sum(tot_dev)/len(tot_dev)*100:.1f}%")
+    print(f"    LOC average deviation {sum(loc_dev)/len(loc_dev)*100:.1f}%")
     return 0
 
 

@@ -1,5 +1,5 @@
-// docker#28682 修复版 —— 两段式 select：先等 ready 或 ctx.Done，
-// 再单独判断 ready 是否已就绪，就绪就补发 close stdin，消除随机性。
+// docker#28682, fixed version -- two-stage select: first wait for ready or ctx.Done,
+// then check separately whether ready is closed and send close stdin if so, removing the randomness.
 package main
 
 import (
@@ -27,7 +27,7 @@ func (c *container) closed() int {
 	return c.stdinClose
 }
 
-// start 对应补丁后的实现。
+// start corresponds to the patched implementation.
 func start(ctx context.Context, ready <-chan struct{}, ctr *container, wg *sync.WaitGroup) {
 	go func() {
 		defer wg.Done()
@@ -37,7 +37,7 @@ func start(ctx context.Context, ready <-chan struct{}, ctr *container, wg *sync.
 		}
 		select {
 		case <-ready:
-			ctr.sendCloseStdin() // ready 已就绪就一定会走到这里
+			ctr.sendCloseStdin() // ready is closed, so this branch is always taken
 		default:
 		}
 	}()

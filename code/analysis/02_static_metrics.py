@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""P2 阶段：调用 tools/goast 统计一个仓库的 goroutine 创建点与并发原语用量，
-并做 KLOC 归一化，输出可作为论文 Table 2 / Table 4 一行的结果。
+"""P2 stage: call tools/goast to count a repository's goroutine creation sites and concurrency primitive usage,
+normalise by KLOC, and emit a result usable as one row of the paper's Table 2 / Table 4.
 
-用法:
+Usage:
     python scripts/02_static_metrics.py --repo vendor/etcd --app etcd \
         --out out/static_etcd.json
 
-前置: 需要 Go 工具链（go run），或先 `cd tools/goast && go build -o ../../bin/goast`
-     然后用 --goast-cmd 指向编译好的二进制，避免每个仓库都重新编译。
+Prerequisite: a Go toolchain (go run), or first `cd tools/goast && go build -o ../../bin/goast`
+              and point --goast-cmd at the built binary, avoiding a rebuild per repository.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPRO = HERE.parent
-# 在 repro/ 目录下执行，保证 go.mod 生效（tools/goast 只用标准库）
+# Run inside repro/ so go.mod applies (tools/goast uses the standard library only)
 DEFAULT_GOAST = "go run ./tools/goast"
 
 
@@ -41,14 +41,14 @@ def run_goast(cmd: str, repo: Path, include_tests: bool, skips: list[str],
     proc = subprocess.run(args, capture_output=True, text=True, cwd=str(REPRO))
     if proc.returncode != 0:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError(f"goast 失败:\n{proc.stderr.strip()}")
+        raise RuntimeError(f"goast failed:\n{proc.stderr.strip()}")
     data = json.loads(tmp.read_text(encoding="utf-8"))
     tmp.unlink(missing_ok=True)
     return data
 
 
 def count_code_lines(path: Path) -> int:
-    """近似 cloc 的「代码行」：跳过空行、纯注释行，以及块注释跨行。"""
+    """Approximates cloc's "code lines": skip blank lines, pure comments, and multi-line block comments."""
     code = 0
     in_block = False
     try:
@@ -81,14 +81,15 @@ def count_code_lines(path: Path) -> int:
 
 
 def count_kloc(repo: Path) -> tuple[float, float]:
-    """统计 LOC 的两个口径，per-KLOC 用第一个。
+    """Computes LOC under two rules; per-KLOC uses the first.
 
-    论文分母经反推可知是**全仓代码行**（含 vendor、含测试、去注释空行）：
-    由 Table 2「创建点 / per-KLOC」可解出 Docker≈806K、etcd≈443K、K8s≈2322K；
-    与本仓全仓原始行数之比稳定在 0.73~0.80，正是 cloc 的 code 行占原始行比例。
-    若只算非 vendor 非测试的原始行，则相差 2~6 倍（见 out/table2_table4_compare.md）。
+    Back-solving Table 2 shows the paper's denominator is **whole-repository code lines** (vendor included,
+    tests included, comments and blanks removed):
+    from "creation sites / per-KLOC" one gets Docker≈806K, etcd≈443K, K8s≈2322K;
+    the ratio to this repository's whole-tree raw line count stays at 0.73–0.80, exactly cloc's code-to-raw ratio.
+    Counting only non-vendor non-test raw lines differs by a factor of 2–6 (see out/table2_table4_compare.md).
 
-    返回 (代码行含vendor, 原始行不含vendor)。前者对齐论文，后者是旧口径。
+    Returns (code lines incl. vendor, raw lines excl. vendor). The first aligns with the paper; the second is the old rule.
     """
     if shutil.which("cloc"):
         proc = subprocess.run(
@@ -123,39 +124,40 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
     ap.add_argument("--app", required=True)
-    ap.add_argument("--out", required=True, help="输出 JSON")
+    ap.add_argument("--out", required=True, help="output JSON")
     ap.add_argument("--goast-cmd", default=DEFAULT_GOAST)
     ap.add_argument("--include-tests", action="store_true")
     ap.add_argument("--include-vendor", action="store_true",
-                    help="创建点/原语统计是否含 vendor（论文 LOC 分母含 vendor，分子是否含待核）")
-    ap.add_argument("--skip", action="append", default=[], help="额外跳过目录，可重复")
+                    help="whether creation-site/primitive counts include vendor (the paper's LOC denominator does; whether its numerator does needs checking)")
+    ap.add_argument("--skip", action="append", default=[], help="extra directory to skip, repeatable")
     args = ap.parse_args()
 
     repo = Path(args.repo).expanduser().resolve()
     if not repo.is_dir():
-        print(f"[x] 目录不存在: {repo}", file=sys.stderr)
+        print(f"[x] directory does not exist: {repo}", file=sys.stderr)
         return 2
 
-    print(f"[..] 统计 {args.app} ({repo})")
+    print(f"[..] counting {args.app} ({repo})")
     counts = run_goast(args.goast_cmd, repo, args.include_tests, args.skip,
                        args.include_vendor)
 
     kloc, kloc_novendor = count_kloc(repo)
     kloc_src = "code_lines_incl_vendor"
 
-    # 锁用机械口径 lock_calls：凡 .Lock/.Unlock/.RLock/.RUnlock 调用点都算，
-    # 不依赖类型推断，可用 grep 逐仓库复核。counts["mutex"] 是严格口径，
-    # 只认得清接收者的调用，对包装类型（如 CRDB 的 syncutil.Mutex）和内嵌 mutex 会低估。
+    # Locks use the mechanical rule lock_calls: every .Lock/.Unlock/.RLock/.RUnlock call site counts,
+    # independent of type inference, so it can be rechecked per repository with grep. counts["mutex"] is the strict rule,
+    # which only recognises calls with a resolvable receiver and undercounts wrapper types (e.g. CRDB's syncutil.Mutex)
+    # and embedded mutexes.
     locks = counts.get("lock_calls") or counts["mutex"]
     sm = locks + counts["atomic"] + counts["once"] + counts["waitgroup"] + counts["cond"]
     chan_all = counts["chan_make"] + counts["chan_send"] + counts["chan_recv"]
-    # 论文 Table 4 的 chan 列只算**收发**、不含 make：
-    # 反推论文绝对值后，send+recv 在 boltdb 上精确等于 11、gRPC 176 vs 181、
-    # K8s 698 vs 730、Docker 416 vs 393、etcd 863 vs 892，五个仓库吻合；
-    # 计入 make 则系统性高出 25%。make 仅保留作诊断。
+    # The paper's Table 4 chan column counts **send/recv** only, without make:
+    # back-solving the paper's absolute values, send+recv equals exactly 11 on boltdb, 176 vs 181 on gRPC,
+    # 698 vs 730 on K8s, 416 vs 393 on Docker, 863 vs 892 on etcd — five repositories agree;
+    # including make overshoots systematically by 25%. make is kept for diagnostics only.
     chan = counts["chan_send"] + counts["chan_recv"]
-    # 论文 Table 4 的 Misc 列 = sync.Pool（见 tools/goast 注释与 out/table2_table4_compare.md）。
-    # context.* 数量极大且 etcd 该列为 0，不可能是论文口径，仅保留作诊断。
+    # The paper's Table 4 Misc column = sync.Pool (see the tools/goast comments and out/table2_table4_compare.md).
+    # context.* is far too numerous and etcd's column is 0, so that cannot be the paper's rule; kept for diagnostics only.
     misc = counts.get("misc_pool", 0)
     mp = chan + misc
     total = sm + mp
@@ -201,8 +203,8 @@ def main() -> int:
 
     print(
         f"[ok] {args.app}: KLOC={result['kloc']}({kloc_src}) "
-        f"goroutine 创建点={gsites} ({result['goroutine_sites_per_kloc']}/KLOC) "
-        f"原语={total} 共享内存={result['shared_memory_pct']}% 消息传递={result['message_passing_pct']}%"
+        f"goroutine creation sites={gsites} ({result['goroutine_sites_per_kloc']}/KLOC) "
+        f"primitives={total} shared-memory={result['shared_memory_pct']}% message-passing={result['message_passing_pct']}%"
     )
     print(f"     -> {out}")
     return 0

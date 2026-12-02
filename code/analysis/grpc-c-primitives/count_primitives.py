@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""count_primitives.py — 统计 gRPC-C（C/C++ 实现）的并发原语使用点。
+"""count_primitives.py -- count concurrency primitive use sites in gRPC-C (the C/C++ implementation).
 
-论文 §3.2 的对照实验：
+The paper's §3.2 control experiment:
     "gRPC-C only uses lock, and it is used in 746 places (5.3 primitive usages
      per KLOC). gRPC-Go uses eight different types of primitives in 786 places
      (14.8 primitive usages per KLOC)."
 
-论文只给了 746、140K 两数和 5.3 的密度，没写统计规则。本脚本把规则写成可复核的：
+The paper gives only 746, the 140K figure, and the 5.3 density, with no counting rule. This script writes the rule down so it can be checked:
 
-    范围    src/core/ + include/            （只算 C core，不含 php/ruby 等语言绑定）
-    排除    third_party/ *.py *.rb 等非 C/C++ 文件
-    计数    以下三类**调用点**各计一次，函数声明/定义不计：
+    Scope   src/core/ + include/            (the C core only; php/ruby and other language bindings excluded)
+    Exclude third_party/, *.py, *.rb and other non-C/C++ files
+    Count   each **call site** of the three kinds below once; function declarations/definitions do not count:
               gpr_mu_lock()  gpr_mu_unlock()  gpr_mu_trylock()
-            ——与 Go 侧 goast 的 lock_calls 同口径：.Lock 与 .Unlock 都算，
-              因为论文 Table 4 的 Mutex 列也是按调用点计（P2 阶段已验证）。
+            — the same rule as goast's lock_calls on the Go side: both .Lock and .Unlock count,
+              because the paper's Table 4 Mutex column also counts call sites (verified in P2).
 
-    另外附带统计（不进 746）：gpr_mu_init/destroy（对象生命周期，不是使用点）、
-    gpr_cv_*（条件变量，论文明确说 gRPC-C "only uses lock"，故不计入类型数）。
+    Extra counts (not part of 746): gpr_mu_init/destroy (object lifecycle, not use sites),
+    gpr_cv_* (condition variables; the paper explicitly says gRPC-C "only uses lock", so they are excluded from the type count).
 
-用法：
+Usage:
     python count_primitives.py --root /path/to/grpc --json out.json
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ from pathlib import Path
 C_EXTS = (".c", ".cc", ".cpp", ".h", ".hpp")
 SKIP_DIRS = {"third_party", ".git", "node_modules"}
 
-# 调用点 = 函数名后面跟可选的空白再跟左括号；前面不能是标识符字符
+# A call site is the function name followed by optional whitespace and an opening parenthesis; not preceded by an identifier character
 CALL = {
     "mu_lock": re.compile(r"(?<![A-Za-z0-9_])gpr_mu_lock\s*\("),
     "mu_unlock": re.compile(r"(?<![A-Za-z0-9_])gpr_mu_unlock\s*\("),
@@ -48,12 +48,12 @@ CALL = {
     "cv_broadcast": re.compile(r"(?<![A-Za-z0-9_])gpr_cv_broadcast\s*\("),
 }
 
-# 函数定义/声明行形如 `void gpr_mu_lock(gpr_mu* mu) {` 或 `GPRAPI void gpr_mu_lock(...)`
+# Function definition/declaration lines look like `void gpr_mu_lock(gpr_mu* mu) {` or `GPRAPI void gpr_mu_lock(...)`
 DECL = re.compile(r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*\s+)+[*\s]*gpr_mu_(?:lock|unlock|trylock)\s*\(")
 
 
 def code_lines(text: str) -> tuple[int, int]:
-    """返回 (代码行, 原始行)。注释与空行不计，与 02_static_metrics.py 同规则。"""
+    """Returns (code lines, raw lines). Comments and blank lines are excluded, same rule as 02_static_metrics.py."""
     code, raw, in_block = 0, 0, False
     for line in text.splitlines():
         raw += 1
@@ -91,7 +91,7 @@ def count_file(path: Path) -> tuple[dict, int, int]:
         n = len(rx.findall(text))
         if n:
             hits[name] = n
-    # 头文件里的函数声明不算调用点：形如 `GPRAPI void gpr_mu_lock(gpr_mu* mu);`
+    # function declarations in headers are not call sites: e.g. `GPRAPI void gpr_mu_lock(gpr_mu* mu);`
     if path.suffix in (".h", ".hpp"):
         decl = sum(1 for line in text.splitlines()
                    if DECL.match(line) and line.rstrip().endswith(";"))
@@ -164,8 +164,8 @@ def main() -> int:
         "kloc_code": round(code_total / 1000.0, 1),
         "kloc_raw": round(raw_total / 1000.0, 1),
         "counts": total,
-        "lock_usage": usage,          # 论文 746 的对应量
-        "lock_usage_all": locks_all,  # 含 rwlock
+        "lock_usage": usage,          # what corresponds to the paper's 746
+        "lock_usage_all": locks_all,  # rwlock included
         "per_kloc_code": round(usage / (code_total / 1000.0), 2) if code_total else None,
         "per_kloc_raw": round(usage / (raw_total / 1000.0), 2) if raw_total else None,
         "header_decls_skipped": decl_skipped,

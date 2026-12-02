@@ -1,11 +1,12 @@
-// docker#256 —— 先读 stdout 再读 stderr，子进程写满 stderr 的管道缓冲后双方互等。
+// docker#256 -- stdout is read before stderr, so once the child fills the stderr pipe buffer the two wait on each other.
 //
-// 原代码 archive.go 的 CmdStream：同一个 goroutine 里先 io.Copy(pipeW, stdout)，
-// 等 stdout 到 EOF，之后才 io.ReadAll(stderr)。子进程一旦先往 stderr 写超过
-// 管道缓冲（Linux 64KB）就会被阻塞、不退出；而 stdout 也不会 EOF。经典的双向管道死锁。
+// The original code, CmdStream in archive.go: in one goroutine it first does io.Copy(pipeW, stdout),
+// waits for stdout to reach EOF, and only then io.ReadAll(stderr). As soon as the child writes more to stderr than
+// the pipe buffer (64KB on Linux) it blocks and never exits, so stdout never reaches EOF either. The classic
+// two-way pipe deadlock.
 //
-// 复现方式：本程序以 -child 启动自身作为子进程，子进程先写 1MB 到 stderr，
-// 再写 stdout。父进程按原顺序读，必然卡死。
+// How this reproduces it: the program re-executes itself with -child as the child process; the child writes 1MB to
+// stderr first and then a line to stdout. The parent reads in the original order and must hang.
 package main
 
 import (
@@ -18,7 +19,7 @@ import (
 	"time"
 )
 
-// CmdStream 与上游同结构：先 copy stdout，再读 stderr，最后 Wait。
+// CmdStream has the same structure as upstream: copy stdout first, then read stderr, then Wait.
 func CmdStream(cmd *exec.Cmd) (io.Reader, error) {
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -34,11 +35,11 @@ func CmdStream(cmd *exec.Cmd) (io.Reader, error) {
 
 	pipeR, pipeW := io.Pipe()
 	go func() {
-		_, err := io.Copy(pipeW, stdout) // ← 等 stdout EOF
+		_, err := io.Copy(pipeW, stdout) // <- waits for stdout EOF
 		if err != nil {
 			pipeW.CloseWithError(err)
 		}
-		errText, e := io.ReadAll(stderr) // ← 这之后才读 stderr
+		errText, e := io.ReadAll(stderr) // <- stderr is read only after that
 		if e != nil {
 			errText = []byte("(couldn't fetch stderr)")
 		}
@@ -53,7 +54,7 @@ func CmdStream(cmd *exec.Cmd) (io.Reader, error) {
 
 func child() {
 	buf := bytes.Repeat([]byte("e"), 64*1024)
-	for i := 0; i < 16; i++ { // 1MB，远超管道缓冲
+	for i := 0; i < 16; i++ { // 1MB, far beyond the pipe buffer
 		os.Stderr.Write(buf)
 	}
 	fmt.Fprintln(os.Stdout, "hello")
@@ -83,14 +84,14 @@ func main() {
 	select {
 	case err := <-done:
 		if err != nil {
-			fmt.Println("VERDICT: OK") // 有错误但流已读完，不算死锁
+			fmt.Println("VERDICT: OK") // an error but the stream completed: not a deadlock
 			fmt.Println("stream error:", err)
 			return
 		}
 		fmt.Println("VERDICT: OK")
 	case <-time.After(5 * time.Second):
 		fmt.Println("VERDICT: DEADLOCK")
-		fmt.Println("CmdStream 5s 未读完：子进程卡在 stderr 写入，父进程卡在等 stdout EOF")
+		fmt.Println("CmdStream did not finish within 5s: the child is stuck writing stderr and the parent is stuck waiting for stdout EOF")
 		os.Exit(2)
 	}
 }

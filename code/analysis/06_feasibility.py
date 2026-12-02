@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""P4 前置：为论文标为「已复现」的目标 bug 生成可行性表。
+"""P4 prerequisite: build a feasibility table for the target bugs the paper marks "reproduced".
 
-不做任何复现动作，只回答三个问题：
-  1. 修复补丁长什么样（改了哪些文件、多少行、有没有测试）
-  2. 该 commit 是否在本地 6app/ 快照里、是否在 P1 的候选集合里
-  3. 按「能不能直接跑起来」分成 A / B / C 三档
+No reproduction is attempted; it answers only three questions:
+  1. what the fix patch looks like (which files, how many lines, whether it has a test)
+  2. whether that commit is in the local 6app/ snapshot and in P1's candidate set
+  3. how it grades as A / B / C in terms of "can it just be run"
 
-数据来源优先级：
-  - artifact 的 `.txt` 已含完整 diff，直接解析，不走 `git show`
-    （docker / cockroachdb / kubernetes 是 treeless clone，`git show` 会触发网络下载 blob）
-  - commit 日期用 `git log -1 --format=%ci`，只读 commit 对象，不碰 tree
+Data-source priority:
+  - the artifact's `.txt` already contains the full diff, so parse it directly instead of `git show`
+    (docker / cockroachdb / kubernetes are treeless clones and `git show` would fetch blobs over the network)
+  - commit dates come from `git log -1 --format=%ci`, reading only the commit object, never the tree
 
-用法:
+Usage:
     python scripts/06_feasibility.py --bugs data/bugs_master.csv \
         --artifact ../go-concurrency-bugs-master --repos 6app \
         --out-data data/feasibility_44.csv --out-report out/p4_feasibility_report.md
@@ -28,11 +28,11 @@ REPRO = HERE.parent
 
 PIN_DATE = "2018-05-21"
 
-BEH = {"blocking": "阻塞", "non-blocking": "非阻塞"}  # 六个仓库的对齐日期，晚于此日期的 commit 需额外 fetch
+BEH = {"blocking": "blocking", "non-blocking": "non-blocking"}  # alignment date of the six repositories; later commits need an extra fetch
 
 
 def parse_patch(p: Path) -> dict:
-    """从 unified diff 文本里提取结构特征。"""
+    """Extract structural features from unified diff text."""
     info = {
         "ok": False,
         "is_merge": False,
@@ -50,7 +50,7 @@ def parse_patch(p: Path) -> dict:
     cur = None
     for line in text.splitlines():
         if line.startswith("Merge:"):
-            # merge commit 的 git show 默认不输出 diff，artifact 里就只有提交信息
+            # a merge commit's git show prints no diff by default, so the artifact holds only the message
             info["is_merge"] = True
             continue
         if line.startswith("diff --git "):
@@ -77,10 +77,10 @@ def parse_patch(p: Path) -> dict:
 
 
 def supplement_merge_diff(repo: Path, sha: str, info: dict) -> bool:
-    """merge commit 补 diff：取「与第一父的差」。
+    """Fill in a merge commit's diff by taking "the difference against the first parent".
 
-    只对 full clone 的仓库尝试——treeless clone 上这会联网拉 blob，
-    用 10s 超时兜底，拉不到就放弃，保持原样。
+    Only attempted on full clones — on a treeless clone this fetches blobs, so a 10s timeout bounds it and the
+    attempt is abandoned unchanged if it fails.
     """
     try:
         p = subprocess.run(
@@ -136,18 +136,18 @@ def in_repo(repo: Path, sha: str) -> bool:
 
 
 def grade(has_patch: bool, present: bool, d: dict) -> tuple[str, str]:
-    """A=有现成测试可直接跑；B=需自写触发程序；C=阻塞。"""
+    """A = a ready-made test can be run directly; B = a trigger program must be written; C = blocked."""
     if not has_patch:
-        return "C", "artifact 未提供修复补丁（论文也未给出 fix commit）"
+        return "C", "the artifact provides no fix patch (the paper gives no fix commit either)"
     if not present:
-        return "C", "commit 不在本地快照，需联网 fetch"
+        return "C", "the commit is not in the local snapshot and needs a network fetch"
     if not d["ok"]:
-        return "C", "补丁文件缺失或不可读"
+        return "C", "the patch file is missing or unreadable"
     if d["new_test_funcs"]:
-        return "A", f"补丁新增测试 {', '.join(d['new_test_funcs'][:3])}"
+        return "A", f"the patch adds tests {', '.join(d['new_test_funcs'][:3])}"
     if d["touches_test"]:
-        return "B", "补丁改动了测试文件但未新增 Test 函数"
-    return "B", "仅改产品代码，需自写触发程序"
+        return "B", "the patch touches test files but adds no Test function"
+    return "B", "product code only; a trigger program must be written"
 
 
 def main() -> int:
@@ -170,7 +170,7 @@ def main() -> int:
         if (r.get("reproduced") or "").strip() == "1"
     ]
 
-    # P1 候选集合
+    # P1 candidate sets
     cand: dict[str, set[str]] = {}
     for f in Path(args.commits_dir).glob("commits_*.csv"):
         app = f.stem.replace("commits_", "")
@@ -193,8 +193,8 @@ def main() -> int:
         date = git_date(repos / app, sha) if present else ""
         g, reason = grade(has_patch, present, d)
         if d["is_merge"]:
-            reason = ("merge commit，" + ("已用 diff <sha>^1 还原" if merged_supplemented
-                                         else "artifact 无 diff 且本地还原失败") + "；" + reason)
+            reason = ("merge commit, " + ("reconstructed with diff <sha>^1" if merged_supplemented
+                                          else "the artifact has no diff and the local reconstruction failed") + "; " + reason)
         out_rows.append({
             "uid": r["uid"],
             "bug_id": r.get("bug_id") or "",
@@ -222,48 +222,48 @@ def main() -> int:
         w.writeheader()
         w.writerows(out_rows)
 
-    # ---------- 报告 ----------
+    # ---------- report ----------
     n_rows = len(out_rows)
     n_bugs = len({x["bug_id"] for x in out_rows})
     L: list[str] = []
-    L.append(f"# P4 前置：{n_bugs} 个目标 bug 可行性表\n")
-    L.append(f"数据源：`repro/data/bugs_master.csv` 中 `reproduced=1` 的 {n_rows} 行，"
-             f"对应 **{n_bugs} 个唯一 bug**。")
-    L.append("补丁特征解析自 artifact 的 `.txt`（内含完整 unified diff），不走 `git show`，")
-    L.append("避免 treeless clone 触发网络拉取。\n")
+    L.append(f"# P4 prerequisite: feasibility table for {n_bugs} target bugs\n")
+    L.append(f"Data source: the {n_rows} rows with `reproduced=1` in `repro/data/bugs_master.csv`, "
+             f"corresponding to **{n_bugs} unique bugs**.")
+    L.append("Patch features are parsed from the artifact's `.txt` (which holds the full unified diff) rather than `git show`,")
+    L.append("avoiding network fetches on treeless clones.\n")
     if n_rows != n_bugs:
         multi = [
             bid for bid in {x["bug_id"] for x in out_rows}
             if sum(1 for x in out_rows if x["bug_id"] == bid) > 1
         ]
-        L.append(f"> **口径提醒**：{n_rows} 行 ≠ {n_bugs} 个 bug。论文正文按 bug 计"
-                 f"（21 blocking + 20 non-blocking = {n_bugs}），")
-        L.append(f"> artifact 的 CSV 按补丁 commit 计。差出的 {n_rows - n_bugs} 行全部来自 "
-                 + "、".join(f"`{b}`" for b in sorted(multi)) + "。")
-        L.append("> 这些 bug 的补丁被拆成多段，P4 回滚时必须**整组一起回滚**，")
-        L.append("> 只回滚其中一段通常不足以让 bug 复现。详见 `out/bug_table_audit.md`。\n")
+        L.append(f"> **Scope reminder**: {n_rows} rows ≠ {n_bugs} bugs. The paper's text counts by bug "
+                 f"(21 blocking + 20 non-blocking = {n_bugs}),")
+        L.append(f"> while the artifact CSV counts by patch commit. The extra {n_rows - n_bugs} rows all come from "
+                 + ", ".join(f"`{b}`" for b in sorted(multi)) + ".")
+        L.append("> Those bugs' patches are split into several parts; rolling back for P4 must **roll back the whole group**, ")
+        L.append("> since reverting only one part is usually not enough to make the bug appear. See `out/bug_table_audit.md`.\n")
 
     from collections import Counter
     gc = Counter(x["grade"] for x in out_rows)
-    L.append("## 1. 总览\n")
-    L.append(f"分档按**补丁 commit**计（{n_rows} 行），不是按 bug 计（{n_bugs} 个）。\n")
-    L.append("| 档位 | 含义 | 条数 |")
+    L.append("## 1. Overview\n")
+    L.append(f"Grades are counted per **patch commit** ({n_rows} rows), not per bug ({n_bugs}).\n")
+    L.append("| Grade | Meaning | Count |")
     L.append("|---|---|---|")
-    L.append(f"| A | 补丁自带新增测试，可直接 `go test -run` | **{gc.get('A',0)}** |")
-    L.append(f"| B | 仅改产品代码，需自写触发程序 | **{gc.get('B',0)}** |")
-    L.append(f"| C | 阻塞（无补丁 / commit 不在库） | **{gc.get('C',0)}** |")
+    L.append(f"| A | the patch ships new tests, runnable with `go test -run` | **{gc.get('A',0)}** |")
+    L.append(f"| B | product code only; a trigger program must be written | **{gc.get('B',0)}** |")
+    L.append(f"| C | blocked (no patch / commit not in the repository) | **{gc.get('C',0)}** |")
     L.append("")
 
     in_p1 = sum(1 for x in out_rows if x["in_p1_candidates"] == "1")
     after_pin = sum(1 for x in out_rows if x["after_pin"] == "1")
-    L.append(f"- fix commit 在本地快照：**{sum(1 for x in out_rows if x['in_repo']=='1')}/{n_rows}**")
-    L.append(f"- fix commit 在 P1 的候选集合中：**{in_p1}/{n_rows}**")
-    L.append(f"- fix 日期晚于 pin 日期（{PIN_DATE}）：**{after_pin}/{n_rows}**")
+    L.append(f"- fix commit in the local snapshot: **{sum(1 for x in out_rows if x['in_repo']=='1')}/{n_rows}**")
+    L.append(f"- fix commit in P1's candidate set: **{in_p1}/{n_rows}**")
+    L.append(f"- fix date later than the pin date ({PIN_DATE}): **{after_pin}/{n_rows}**")
     L.append("")
 
-    # 按项目
-    L.append("## 2. 按项目分布\n")
-    L.append("| 项目 | 条数 | A | B | C | 中位改动行数 |")
+    # per project
+    L.append("## 2. Distribution by project\n")
+    L.append("| Project | Rows | A | B | C | Median changed lines |")
     L.append("|---|---|---|---|---|---|")
     apps = sorted({x["app"] for x in out_rows})
     for app in apps:
@@ -276,9 +276,9 @@ def main() -> int:
         L.append(f"| {app} | {len(sub)} | {a} | {b} | {c} | {med} |")
     L.append("")
 
-    # 明细
-    L.append("## 3. 逐条明细\n")
-    L.append("| # | bug_id | 项目 | 类型 | 致因 | 改动(文件/+/−) | 测试 | 档 | 说明 |")
+    # detail
+    L.append("## 3. Item-by-item detail\n")
+    L.append("| # | bug_id | Project | Class | Cause | Change (files/+/−) | Test | Grade | Note |")
     L.append("|---|---|---|---|---|---|---|---|---|")
     for i, x in enumerate(sorted(out_rows, key=lambda z: (z["grade"], z["app"])), 1):
         test = "✓" if x["touches_test"] == "1" else ""
@@ -289,8 +289,8 @@ def main() -> int:
         )
     L.append("")
 
-    # 关键风险
-    # ---------- 与 P1 交叉验证 ----------
+    # key risk
+    # ---------- cross-check against P1 ----------
     KW = ["race", "deadlock", "synchronization", "concurrency", "lock", "mutex",
           "atomic", "compete", "context", "once", "goroutine leak"]
 
@@ -303,19 +303,19 @@ def main() -> int:
     merges = [x for x in miss if x["fix_commit"] and x["is_merge"] == "1"]
     rest = [x for x in miss if x["fix_commit"] and x["is_merge"] == "0"]
 
-    L.append("## 4. 与 P1 候选集的交叉验证\n")
-    L.append(f"{n_rows} 行中有 **{len(out_rows)-len(miss)} 行**的 fix commit 落在 P1 的 3,105 个候选里，"
-             f"**{len(miss)} 条不在**。缺失的构成：\n")
-    L.append("| 原因 | 条数 | 说明 |")
+    L.append("## 4. Cross-check against P1's candidate set\n")
+    L.append(f"Of the {n_rows} rows, **{len(out_rows)-len(miss)}** have a fix commit inside P1's 3,105 candidates, "
+             f"and **{len(miss)} do not**. The missing ones break down as:\n")
+    L.append("| Reason | Count | Note |")
     L.append("|---|---|---|")
-    L.append(f"| 无 fix commit | {len(no_commit)} | artifact 未提供补丁，必然不在候选集 |")
-    L.append(f"| 是 merge commit | {len(merges)} | P1 主口径排除 merge，必然不在候选集 |")
-    L.append(f"| 标题不含关键词 | {len(rest)} | **需要逐条查证** |")
+    L.append(f"| no fix commit | {len(no_commit)} | the artifact has no patch, so it cannot be a candidate |")
+    L.append(f"| merge commit | {len(merges)} | P1's main rule excludes merges, so it cannot be a candidate |")
+    L.append(f"| subject lacks keywords | {len(rest)} | **needs item-by-item checking** |")
     L.append("")
 
     if rest:
-        L.append("### 标题不含关键词的 5 条：正文全部命中\n")
-        L.append("| bug_id | 项目 | fix commit | 标题 | 正文命中的关键词 |")
+        L.append("### The 5 rows whose subject lacks keywords: all hit in the body\n")
+        L.append("| bug_id | Project | fix commit | Subject | Keywords hit in the body |")
         L.append("|---|---|---|---|---|")
         body_hit_all = True
         for x in rest:
@@ -330,37 +330,37 @@ def main() -> int:
                 body_hit_all = False
             L.append(
                 f"| {x['bug_id']} | {x['app']} | `{x['fix_commit'][:8]}` | {subject[:52]} "
-                f"| {', '.join(body_hit) if body_hit else '无'} |"
+                f"| {', '.join(body_hit) if body_hit else 'none'} |"
             )
         L.append("")
         if body_hit_all:
-            L.append("**这 5 条在 commit message 正文里全部命中关键词，只是标题不含。**")
-            L.append("它们都是论文标为「已复现」的 bug，说明论文的候选集**必然包含正文匹配**，")
-            L.append("否则这些 bug 根本进不了人工筛选环节。\n")
-            L.append("这暴露了 P1 的一个方法论问题：")
-            L.append("我们选「标题 · 排除 merge」口径，是因为它的总数（3,105）最接近论文的 3,211（−3.3%），")
-            L.append("但**总数接近不等于集合正确**——该口径至少漏掉了 5 条论文确实收录的 bug。")
-            L.append("改用全文口径重算（含正文、排除 merge、起始日期 2015-02）得 4,544 条，")
-            L.append("覆盖这 5 条，但总数比论文高 41%，说明论文还有别的过滤条件（论文未说明）。\n")
-            L.append("结论：P1 的 3,105 与论文的 3,211 **只是数字接近，集合并不等价**。")
-            L.append("这条必须写进复现报告的局限性一节，不能声称「复现了论文的筛选漏斗」。\n")
+            L.append("**All 5 hit keywords in the commit message body; only the subject does not.**")
+            L.append("They are all bugs the paper marks \"reproduced\", so the paper's candidate set **must include body matches**,")
+            L.append("otherwise these bugs could never have entered manual screening.\n")
+            L.append("This exposes a methodological problem in P1:")
+            L.append("we chose the \"subject · merges excluded\" rule because its total (3,105) is closest to the paper's 3,211 (−3.3%),")
+            L.append("but **a close total does not mean the right set** — that rule misses at least 5 bugs the paper does include.")
+            L.append("Recounting with the full-text rule (body included, merges excluded, start 2015-02) gives 4,544,")
+            L.append("covering those 5 but 41% above the paper's total, which means the paper has other filters (unstated).\n")
+            L.append("Conclusion: P1's 3,105 and the paper's 3,211 **are merely close in magnitude; the sets are not equivalent**.")
+            L.append("This must go into the limitations section of the reproduction report; we must not claim to have \"reproduced the paper's screening funnel\".\n")
 
-    L.append("## 5. 结论与下一步\n")
-    L.append("**A 档不是「直接就能跑」**，只是「补丁里有现成测试用例」。真正跑起来还差三关：")
-    L.append("1. `git checkout <fix>^` 到修复前的版本——treeless clone 会在这里联网拉 tree；")
-    L.append("2. 用 Go 1.10 编译——2015–2018 年的代码用现代 Go 直接编译大概率失败；")
-    L.append("3. 并发 bug 非确定性，要重复 N 次统计触发率，不能跑一次就下结论。\n")
-    L.append("因此下一步应先拿 A 档里改动最小、依赖最少的 2~3 条打通全流程。按依赖从轻到重排：")
+    L.append("## 5. Conclusions and next steps\n")
+    L.append("**Grade A does not mean \"runs out of the box\"**, only \"the patch contains a ready-made test case\". Three hurdles remain before it really runs:")
+    L.append("1. `git checkout <fix>^` to the pre-fix version — a treeless clone fetches trees over the network here;")
+    L.append("2. compile with Go 1.10 — 2015–2018 code will most likely fail to build with a modern Go;")
+    L.append("3. concurrency bugs are non-deterministic, so the trigger rate needs N repetitions; one run proves nothing.\n")
+    L.append("The next step is therefore to take the 2–3 grade-A cases with the smallest change and fewest dependencies through the whole pipeline. From lightest to heaviest dependency:")
     L.append("")
-    L.append("| 建议顺序 | bug | 理由 |")
+    L.append("| Suggested order | Bug | Reason |")
     L.append("|---|---|---|")
-    L.append("| 1 | `boltdb` uid 7fb06fee | BoltDB 是单包项目，无外部依赖、编译最快；补丁含 `TestParallelTransactions` |")
-    L.append("| 2 | `boltdb#341` | 同上；merge commit，已还原出 `TestDB_Close_PendingTx_RW/RO` |")
-    L.append("| 3 | `etcd#5199` | etcd 依赖较重但可 `go test ./clientv3/...` 单包跑；补丁含 `TestMutexSessionRelock` |")
+    L.append("| 1 | `boltdb` uid 7fb06fee | BoltDB is a single-package project with no external dependencies and the fastest build; the patch contains `TestParallelTransactions` |")
+    L.append("| 2 | `boltdb#341` | Same as above; a merge commit, `TestDB_Close_PendingTx_RW/RO` already reconstructed |")
+    L.append("| 3 | `etcd#5199` | etcd's dependencies are heavier but `go test ./clientv3/...` runs a single package; the patch contains `TestMutexSessionRelock` |")
     L.append("")
-    L.append("Kubernetes 与 CockroachDB 各有 4 条和 2 条但全部是 B 档（无现成测试），"
-             "且编译体量最大，放到模板验证通过之后再处理。\n")
-    L.append("把「checkout → 编译 → 跑测试 → 判定」这套模板跑通后，再批量推进其余 41 条。")
+    L.append("Kubernetes and CockroachDB contribute 4 and 2 respectively but all in grade B (no ready-made test), "
+             "with the largest build volume, so they are deferred until the template is validated.\n")
+    L.append("Once the \"checkout → build → run the test → judge\" template works, the remaining 41 can be advanced in batches.")
 
     out_report.parent.mkdir(parents=True, exist_ok=True)
     out_report.write_text("\n".join(L), encoding="utf-8")

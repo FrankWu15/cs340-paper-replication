@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""make_comparison.py — 生成 gRPC-C vs gRPC-Go 的原语对照表（论文 §3.2 末段）。
+"""make_comparison.py -- build the gRPC-C vs gRPC-Go primitive comparison (end of the paper's §3.2).
 
-两侧用**同一套**代码行/原始行定义，避免"Go 用代码行、C 用原始行"的口径混用。
-计数本身分别来自：
-    gRPC-C  count_primitives.py（gpr_mu_lock/unlock/trylock 调用点）
-    gRPC-Go tools/goast（lock_calls + atomic + once + waitgroup + cond + chan + Pool）
+Both sides use the **same** code-line / raw-line definitions, avoiding a mix of "code lines for Go, raw lines for C".
+The counts themselves come from:
+    gRPC-C  count_primitives.py (gpr_mu_lock/unlock/trylock call sites)
+    gRPC-Go tools/goast (lock_calls + atomic + once + waitgroup + cond + chan + Pool)
 """
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ def go_metrics(root: Path, goast: str, include_tests: bool) -> dict:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--c-json", required=True, help="count_primitives.py 输出的 JSON")
+    ap.add_argument("--c-json", required=True, help="JSON produced by count_primitives.py")
     ap.add_argument("--go-repo", required=True)
     ap.add_argument("--goast", default="/tmp/goast")
     ap.add_argument("--out", required=True)
@@ -112,15 +112,15 @@ def main() -> int:
          "raw_kloc": round(go["raw_lines"] / 1000, 1),
          "per_kloc_code": round(go["usage"] / (go["code_lines"] / 1000), 2),
          "per_kloc_raw": round(go["usage"] / (go["raw_lines"] / 1000), 2)},
-        {"side": "gRPC-Go(含测试)", "version": "f6692351(2018-05-21)",
+        {"side": "gRPC-Go (with tests)", "version": "f6692351(2018-05-21)",
          "primitive_types": go_t["types"], "usage_sites": go_t["usage"],
          "code_kloc": round(go_t["code_lines"] / 1000, 1),
          "raw_kloc": round(go_t["raw_lines"] / 1000, 1),
          "per_kloc_code": round(go_t["usage"] / (go_t["code_lines"] / 1000), 2),
          "per_kloc_raw": round(go_t["usage"] / (go_t["raw_lines"] / 1000), 2)},
-        {"side": "论文 gRPC-C", "version": "-", "primitive_types": 1, "usage_sites": 746,
+        {"side": "paper gRPC-C", "version": "-", "primitive_types": 1, "usage_sites": 746,
          "code_kloc": "", "raw_kloc": 140.8, "per_kloc_code": "", "per_kloc_raw": 5.3},
-        {"side": "论文 gRPC-Go", "version": "-", "primitive_types": 8, "usage_sites": 786,
+        {"side": "paper gRPC-Go", "version": "-", "primitive_types": 8, "usage_sites": 786,
          "code_kloc": 53.1, "raw_kloc": "", "per_kloc_code": 14.8, "per_kloc_raw": ""},
     ]
     out = Path(args.out)

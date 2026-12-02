@@ -1,5 +1,5 @@
-// cockroachdb#17112 修复版 —— 持有锁时就把文件列表拷进 checkpointFiles，
-// 锁外只用这份快照，拷贝长度恒等于决策时刻的长度。
+// cockroachdb#17112, fixed version -- copy the file list into checkpointFiles while still holding the lock
+// and use only that snapshot outside it, so the copied length always equals the length at decision time.
 package main
 
 import (
@@ -24,14 +24,14 @@ func (s *backupState) exportFile(name string) {
 	s.mu.Unlock()
 }
 
-// checkpoint 对应补丁后的实现。
+// checkpoint corresponds to the patched implementation.
 func (s *backupState) checkpoint(violations *int64) {
 	s.mu.Lock()
 	var checkpointFiles []string
 	lenAtDecision := len(s.files)
 	if time.Since(s.lastCheckpoint) > checkpointInterval {
 		s.lastCheckpoint = time.Now()
-		checkpointFiles = append([]string(nil), s.files...) // 锁内拷贝
+		checkpointFiles = append([]string(nil), s.files...) // copied inside the lock
 	}
 	s.mu.Unlock()
 
@@ -69,7 +69,7 @@ func main() {
 
 	if violations > 0 {
 		fmt.Println("VERDICT: BUG")
-		fmt.Printf("快照与决策时刻不一致 %d 次\n", violations)
+		fmt.Printf("inconsistent_snapshots=%d\n", violations)
 		os.Exit(3)
 	}
 	fmt.Printf("VERDICT: OK\nfiles=%d\n", n)

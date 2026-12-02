@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
-"""06_evolution.py — 论文 Figure 2 / Figure 3：并发原语使用比例随时间的变化。
+"""06_evolution.py -- paper Figure 2 / Figure 3: the share of concurrency primitives over time.
 
-论文口径（§3.2 末段）：
+Paper's rule (end of §3.2):
     Figures 2 and 3 present the shared-memory and message-passing primitive
     usages in the six applications from Feb 2015 to May 2018.
-    「usage proportion」= 该类原语 / 全部原语。
+    "usage proportion" = primitives of that class / all primitives.
 
-测量方法：
-    1. 按季度取采样点（2015-02-01 … 2018-05-01，正好是论文横轴 14 个刻度）；
-    2. 每个采样点取该日期之前最后一次提交（git rev-list -1 --before=）；
-    3. 在 worktree 里 checkout 到该提交，用 tools/goast 解析 Go AST 计数；
-    4. 共享内存 = lock_calls + atomic + once + waitgroup + cond
-       消息传递 = chan(send+recv) + sync.Pool(Misc)
-       口径与 02_static_metrics.py 完全一致（同一份 goast、同样的排除规则）。
+Measurement method:
+    1. Sample quarterly (2015-02-01 ... 2018-05-01, exactly the paper's 14 ticks on the x-axis);
+    2. at each sample point take the last commit before that date (git rev-list -1 --before=);
+    3. checkout that commit in a worktree and count Go AST nodes with tools/goast;
+    4. shared memory = lock_calls + atomic + once + waitgroup + cond
+       message passing = chan(send+recv) + sync.Pool(Misc)
+       identical to 02_static_metrics.py (same goast, same exclusion rules).
 
-    vendor/、third_party/、*_test.go 一律不计入分子——这是 P2 阶段由论文
-    Table 2/4 数字反推出来的口径，改了就与 Table 4 对不上。
+    vendor/, third_party/, *_test.go never enter the numerator — this rule was back-solved in P2 from the paper's
+    Table 2/4 figures, and changing it breaks agreement with Table 4.
 
-用法：
+Usage:
     python 06_evolution.py --out ../../data/evolution_primitive_usage.csv \
         --repo boltdb=../../../6app/boltdb --repo etcd=... --repo grpc-go=...
 
-只依赖 git 与 goast 二进制，不联网（blobless 克隆除外：checkout 时由 git 自己补 blob）。
+Depends only on git and the goast binary; no network (except blobless clones, where git fetches blobs itself on checkout).
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-# 论文横轴刻度，季度
+# The paper's x-axis ticks, quarterly
 TICKS = [
     "2015-02-01", "2015-05-01", "2015-08-01", "2015-11-01",
     "2016-02-01", "2016-05-01", "2016-08-01", "2016-11-01",
@@ -48,12 +48,12 @@ def git(repo: Path, *args: str) -> str:
     proc = subprocess.run(["git", "-C", str(repo), *args],
                           capture_output=True, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"git {' '.join(args)} 失败: {proc.stderr.strip()}")
+        raise RuntimeError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
     return proc.stdout.strip()
 
 
 def commit_before(repo: Path, iso: str) -> str:
-    """该日期（含）之前最后一次提交；没有则返回空串。"""
+    """The last commit on or before that date; empty string if none."""
     out = subprocess.run(["git", "-C", str(repo), "rev-list", "-1",
                           f"--before={iso} 23:59:59", "HEAD"],
                          capture_output=True, text=True)
@@ -64,7 +64,7 @@ BAD_PATHS = [":(exclude)*/prereqs/testdata/*"]
 
 
 def wipe(wt: Path) -> None:
-    """清空 worktree 里的文件，保留 .git 指针文件。"""
+    """Empty a worktree's files, keeping the .git pointer file."""
     for p in wt.iterdir():
         if p.name == ".git":
             continue
@@ -88,12 +88,12 @@ def safe_name(path: str) -> bool:
 
 
 def materialize(repo: Path, sha: str, dest: Path) -> tuple[int, int]:
-    """不 checkout，直接把需要的 .go 文件从对象库取出来写到 dest。
+    """Write the needed .go files straight out of the object store into dest, without checking out.
 
-    用于 Windows 无法建出的路径（cockroachdb 的 prereqs/testdata 里有 `a[]*?~ $%#.go`）。
-    只取非测试、非 vendor 的 .go，正好是计数需要的全部输入。
+    Used for paths Windows cannot create (cockroachdb's prereqs/testdata holds `a[]*?~ $%#.go`).
+    Only non-test, non-vendor .go files are taken, which is exactly the counting input.
 
-    注意 `git cat-file --batch` 吃的是**对象名**不是路径，所以先 ls-tree 拿 blob sha。
+    Note `git cat-file --batch` takes **object names**, not paths, so ls-tree supplies the blob shas first.
     """
     listing = subprocess.run(["git", "-C", str(repo), "ls-tree", "-r", sha],
                              capture_output=True, text=True)
@@ -121,7 +121,7 @@ def materialize(repo: Path, sha: str, dest: Path) -> tuple[int, int]:
         if nl < 0:
             break
         header = data[pos:nl].split()
-        if len(header) != 3:          # "<sha> missing" —— 部分克隆没拉到 blob
+        if len(header) != 3:          # "<sha> missing" -- a partial clone did not fetch the blob
             missing += 1
             pos = nl + 1
             continue
@@ -136,19 +136,19 @@ def materialize(repo: Path, sha: str, dest: Path) -> tuple[int, int]:
 
 
 def switch_to(wt: Path, sha: str) -> None:
-    """切到指定提交；遇到 Windows 非法文件名（cockroachdb 的 testdata）时降级。"""
+    """Switch to the given commit; degrades gracefully on Windows-illegal filenames (cockroachdb's testdata)."""
     proc = subprocess.run(["git", "-C", str(wt), "checkout", "-q", "--detach", sha],
                           capture_output=True, text=True)
     if proc.returncode == 0:
         return
     err = (proc.stderr or "").strip().splitlines()
     msg = err[0] if err else "unknown"
-    print(f"[!!] checkout {sha[:8]} 失败: {msg} -> 改用 pathspec 排除法", flush=True)
+    print(f"[!!] checkout {sha[:8]} failed: {msg} -> falling back to pathspec exclusion", flush=True)
     wipe(wt)
     r = subprocess.run(["git", "-C", str(wt), "checkout", sha, "--", ".", *BAD_PATHS],
                        capture_output=True, text=True)
     if r.returncode != 0:
-        raise RuntimeError(f"降级 checkout 仍失败: {r.stderr.strip()[:300]}")
+        raise RuntimeError(f"fallback checkout still failed: {r.stderr.strip()[:300]}")
 
 
 def write_csv(path: Path, rows: list[dict]) -> None:
@@ -171,7 +171,7 @@ def run_goast(goast: str, root: Path, skips: list[str]) -> dict:
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError(f"goast 失败: {proc.stderr.strip()[:400]}")
+        raise RuntimeError(f"goast failed: {proc.stderr.strip()[:400]}")
     data = json.loads(tmp.read_text(encoding="utf-8"))
     tmp.unlink(missing_ok=True)
     return data
@@ -193,18 +193,18 @@ def split(app: str, repo: Path, goast: str, ticks: list[str], workroot: Path,
     for tick in ticks:
         sha = commit_before(repo, tick)
         if not sha:
-            print(f"[..] {app} {tick}: 无提交，跳过", flush=True)
+            print(f"[..] {app} {tick}: no commit, skipping", flush=True)
             continue
-        # 同一提交在相邻采样点可能重复（仓库不活跃），去重但仍记录
+        # the same commit can repeat at adjacent sample points (inactive repository); still recorded
         if catfile:
             wipe(wt)
             n, missing = materialize(repo, sha, wt)
             if n == 0:
-                print(f"[..] {app} {tick}: 无 .go 文件，跳过", flush=True)
+                print(f"[..] {app} {tick}: no .go files, skipping", flush=True)
                 continue
             if missing:
-                # 少文件会让比例失真（分母变小），宁可整点跳过也不出假数
-                print(f"[!!] {app} {tick}: {missing}/{n + missing} 个 blob 拉不下来，跳过该点",
+                # missing files distort the ratio (a smaller denominator), so skip the whole point rather than report a fake figure
+                print(f"[!!] {app} {tick}: {missing}/{n + missing} blobs unavailable, skipping this point",
                       flush=True)
                 continue
         elif first:
@@ -246,17 +246,17 @@ def split(app: str, repo: Path, goast: str, ticks: list[str], workroot: Path,
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", action="append", required=True,
-                    help="app=path，可重复")
+                    help="app=path, repeatable")
     ap.add_argument("--out", required=True)
     ap.add_argument("--goast", default="/tmp/goast")
     ap.add_argument("--workdir", default=tempfile.gettempdir() + "/evolution_wt")
     ap.add_argument("--from-tick", default=TICKS[0])
     ap.add_argument("--to-tick", default=TICKS[-1])
-    ap.add_argument("--append", action="store_true", help="追加到已有 CSV")
+    ap.add_argument("--append", action="store_true", help="append to the existing CSV")
     ap.add_argument("--catfile", action="store_true",
-                    help="不用 checkout，直接从对象库取 .go 文件（Windows 非法路径的兜底）")
+                    help="take .go files straight from the object store instead of checking out (fallback for Windows-illegal paths)")
     ap.add_argument("--skip", action="append", default=[],
-                    help="额外跳过的目录名；默认已含 Godeps（2015-2016 的 vendor 前身）")
+                    help="extra directory names to skip; Godeps (the pre-vendor mechanism of 2015-2016) is included by default")
     args = ap.parse_args()
 
     ticks = [t for t in TICKS if args.from_tick <= t <= args.to_tick]
@@ -275,18 +275,18 @@ def main() -> int:
         app, _, path = spec.partition("=")
         repo = Path(path).expanduser().resolve()
         if not repo.is_dir():
-            print(f"[x] {app}: 目录不存在 {repo}", file=sys.stderr)
+            print(f"[x] {app}: directory does not exist {repo}", file=sys.stderr)
             return 2
         rows = split(app, repo, args.goast, ticks, workroot, ["Godeps"] + args.skip,
                      catfile=args.catfile)
         all_rows = [r for r in all_rows if r["app"] != app] + rows
         all_rows.sort(key=lambda r: (r["app"], r["tick"]))
-        write_csv(Path(args.out), all_rows)   # 每个应用测完就落盘，后面炸了也不丢
-        print(f"[save] {app} -> {args.out}（累计 {len(all_rows)} 行）", flush=True)
+        write_csv(Path(args.out), all_rows)   # flush after each app so a later crash loses nothing
+        print(f"[save] {app} -> {args.out} ({len(all_rows)} rows cumulative)", flush=True)
 
     all_rows.sort(key=lambda r: (r["app"], r["tick"]))
     write_csv(Path(args.out), all_rows)
-    print(f"[done] {len(all_rows)} 行 -> {args.out}")
+    print(f"[done] {len(all_rows)} rows -> {args.out}")
     return 0
 
 

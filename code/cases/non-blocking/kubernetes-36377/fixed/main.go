@@ -1,5 +1,5 @@
-// k8s#36377 修复版 —— 取到对象后先 DeepCopy，只改副本，store 内部对象保持不变，
-// 读者与写者不再落到同一个 map 上。
+// k8s#36377, fixed version -- DeepCopy the object right after fetching it and mutate only the copy, so the store's
+// internal object stays intact and readers and writers no longer touch the same map.
 package main
 
 import (
@@ -38,13 +38,13 @@ func (s *Store) snapshotAnnotations() int {
 	return len(s.obj.Annotations)
 }
 
-// reconcile 对应补丁后的实现：先拷贝，再改副本。
+// reconcile corresponds to the patched implementation: copy first, then mutate the copy.
 func reconcile(store *Store, key string) {
 	obj, exist, err := store.GetByKey(key)
 	if err != nil || !exist {
 		return
 	}
-	ns := obj.DeepCopy() // ← 修复点
+	ns := obj.DeepCopy() // <- the fix
 	ns.Annotations["federation.kubernetes.io/replicated"] = "true"
 }
 
@@ -73,7 +73,7 @@ func main() {
 
 	if n := store.snapshotAnnotations(); n != 1 {
 		fmt.Println("VERDICT: BUG")
-		fmt.Printf("store 对象被改写：annotations=%d\n", n)
+		fmt.Printf("shared_object_mutated=1 annotations=%d\n", n)
 		os.Exit(3)
 	}
 	fmt.Println("VERDICT: OK")

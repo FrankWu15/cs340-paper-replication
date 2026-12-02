@@ -1,33 +1,34 @@
 #!/usr/bin/env python3
-"""05_stats_figures.py —— 复现论文 Table 6/7/9/10/11 与两组 lift。
+"""05_stats_figures.py -- reproduce the paper's Tables 6/7/9/10/11 and both lift sets.
 
-数据来源是 artifact 自带的两张 one-hot 标注表：
-    repro/data/bug_table_blocking.csv      85 行（blocking）
-    repro/data/bug_table_non_blocking.csv  86 行（non-blocking）
-每列对应论文里的一个 cause / fix strategy / patch primitive 标记。
+The data source is the artifact's two one-hot annotation tables:
+    repro/data/bug_table_blocking.csv      85 rows (blocking)
+    repro/data/bug_table_non_blocking.csv  86 rows (non-blocking)
+Each column marks one of the paper's cause / fix strategy / patch primitive labels.
 
-本脚本只做「标注 → 交叉表 → lift」的复算，不做人工重标（19 项里的第 3 项已声明
-跳过）。因此它复现的是**论文的统计口径与算术**，不是「重读 171 条补丁」。
+This script only recomputes "annotation -> crosstab -> lift"; it does no manual relabelling (item 3 of the
+19 is declared skipped). So it reproduces **the paper's statistical rules and arithmetic**, not "rereading all 171 patches".
 
-五张表的列映射（论文用词 ← artifact 列名）：
+Column mapping for the five tables (paper wording <- artifact column name):
     Table 6   Mutex / RWMutex / Wait / Chan / Chan w/ / Lib
-              ← lock related / rwlock / wait related / channel related
+              <- lock related / rwlock / wait related / channel related
                 / mixing lock/wait & channel / messaging lib
     Table 7   Adds / Moves / Changes / Removes / Misc.
-              ← Syn Add / Syn Move / Syn Change / Syn Remove / Misc
+              <- Syn Add / Syn Move / Syn Change / Syn Remove / Misc
     Table 9   traditional / anon. / waitgroup / lib / chan / lib
-              ← traditional bug / anonymous funcion / misusing waitgroup
+              <- traditional bug / anonymous funcion / misusing waitgroup
                 / race@lib / misusing channel / misusing messaging lib
     Table 10  Adds / Moves / Bypass / Data Private / Misc.
-              ← Add-t / Move-t / eliminate or bypass Insruction / data private / Misc.
+              <- Add-t / Move-t / eliminate or bypass Insruction / data private / Misc.
     Table 11  Mutex / Channel / Atomic / WaitGroup / Cond / Misc. / None
-              ← lock-patch / channel-patch / atomic-patch / waitgroup-patch
+              <- lock-patch / channel-patch / atomic-patch / waitgroup-patch
                 / cond-patch / select-patch / none
 
-lift(A, B) = P(AB) / (P(A)·P(B)) = n_AB·N / (n_A·n_B)，与论文 §5.2 的公式一致；
-论文只报「样本数 > 10 的 cause 类别」，本脚本默认同样过滤（--min-support 可改）。
+lift(A, B) = P(AB) / (P(A)·P(B)) = n_AB·N / (n_A·n_B), matching the paper's §5.2 formula;
+the paper reports only cause categories with more than 10 samples, and this script filters the same way by default
+(--min-support changes it).
 
-输出：
+Outputs:
     results/tables/table6_blocking_cause_app.csv
     results/tables/table7_blocking_cause_fix.csv
     results/tables/table9_nonblocking_cause_app.csv
@@ -38,11 +39,11 @@ lift(A, B) = P(AB) / (P(A)·P(B)) = n_AB·N / (n_A·n_B)，与论文 §5.2 的�
     results/tables/lift_nonblocking_primitive.csv
     report/tables_6_11.md
 
-用法（在 ALL/11-21 目录下）：
+Usage (from the ALL/11-21 directory):
     python code/analysis/05_stats_figures.py
     python code/analysis/05_stats_figures.py --data-dir ../../../repro/data
 
-退出码：0 全部逐格一致；3 有行未归类；4 与论文表格有差异（差异会写进报告）。
+Exit codes: 0 every cell matches; 3 some row falls into no category; 4 differences from the paper's tables (written into the report).
 """
 from __future__ import annotations
 
@@ -52,9 +53,9 @@ import io
 import sys
 from pathlib import Path
 
-# ---------------------------------------------------------------- 列映射
+# ---------------------------------------------------------------- column mapping
 
-CAUSE6 = [  # blocking 的六个 cause，顺序同论文 Table 6
+CAUSE6 = [  # the six blocking causes, in the paper's Table 6 order
     ("Mutex", "lock related"),
     ("RWMutex", "rwlock"),
     ("Wait", "wait related"),
@@ -62,14 +63,14 @@ CAUSE6 = [  # blocking 的六个 cause，顺序同论文 Table 6
     ("Chan w/", "mixing lock/wait & channel"),
     ("Lib", "messaging lib"),
 ]
-FIX7 = [  # Table 7 的五个修复策略
+FIX7 = [  # Table 7's five repair strategies
     ("Adds", "Syn Add"),
     ("Moves", "Syn Move"),
     ("Changes", "Syn Change"),
     ("Removes", "Syn Remove"),
     ("Misc.", "Misc"),
 ]
-CAUSE9 = [  # non-blocking 的六个 cause，顺序同论文 Table 9
+CAUSE9 = [  # the six non-blocking causes, in the paper's Table 9 order
     ("traditional", "traditional bug"),
     ("anon.", "anonymous funcion"),
     ("waitgroup", "misusing waitgroup"),
@@ -77,14 +78,14 @@ CAUSE9 = [  # non-blocking 的六个 cause，顺序同论文 Table 9
     ("chan", "misusing channel"),
     ("msg lib", "misusing messaging lib"),
 ]
-FIX10 = [  # Table 10 的五个修复策略
+FIX10 = [  # Table 10's five repair strategies
     ("Adds", "Add-t"),
     ("Moves", "Move-t"),
     ("Bypass", "eliminate or bypass Insruction"),
     ("Data Private", "data private"),
     ("Misc.", "Misc."),
 ]
-PRIM11 = [  # Table 11 的七类补丁内原语
+PRIM11 = [  # the seven primitive classes inside Table 11's patches
     ("Mutex", "lock-patch"),
     ("Channel", "channel-patch"),
     ("Atomic", "atomic-patch"),
@@ -96,7 +97,7 @@ PRIM11 = [  # Table 11 的七类补丁内原语
 
 APPS = ["Docker", "Kubernetes", "etcd", "CockroachDB", "gRPC", "BoltDB"]
 
-# 论文原表，用于逐格比对
+# The paper's original tables, for cell-by-cell comparison
 PAPER = {
     "table6": {
         "Docker": [9, 0, 3, 5, 2, 2],
@@ -145,19 +146,19 @@ PAPER = {
     },
 }
 
-# 论文正文报的 lift（§5.2 / §6.2），第 7、8 节用来对照
+# The lifts the paper reports in text (§5.2 / §6.2), used for comparison in sections 7 and 8
 PAPER_LIFT = {
     "blocking": [("Mutex", "Moves", 1.52), ("Chan", "Adds", 1.42)],
     "nonblocking_primitive": [("chan", "Channel", 2.7)],
     "nonblocking_strategy": [("anon.", "Data Private", 2.23), ("chan", "Moves", 2.21)],
 }
 
-# 标注表的行内例外。Table 6 要求每行恰好落进一个 cause，实测有两条不满足；
-# 下面的处理与论文表格数字反推一致（只改归类，不改原始标注）：
-#   1) moby#25384：六个 cause 列全空，但 WaitGroup/waitgroup 为 1。论文 Docker
-#      行 Wait=3，比"只数 wait related"多 1，即这条按 WaitGroup 记作 Wait。
-#   2) kubernetes#11298：同时打了 wait related 与 mixing lock/wait & channel。
-#      论文 Kubernetes 行 Wait=0、Chan w/=6，说明 mixing 优先。
+# Per-row exceptions in the annotation table. Table 6 requires every row to land in exactly one cause, and two rows
+# do not; the handling below matches the paper's table figures back-solved (classification only, original labels untouched):
+#   1) moby#25384: all six cause columns are empty, but WaitGroup/waitgroup is 1. The paper's Docker
+#      row has Wait=3, one more than "count wait related", i.e. this row counts as Wait via WaitGroup.
+#   2) kubernetes#11298: marks both wait related and mixing lock/wait & channel. The paper's Kubernetes
+#      row has Wait=0 and Chan w/=6, so mixing takes precedence.
 EXCEPTIONS = {"moby#25384": "Wait", "kubernetes#11298": "Chan w/"}
 
 
@@ -202,7 +203,7 @@ def app_key(row: dict) -> str:
 
 
 def cause_by_app(rows, cause_fn, causes, apps):
-    """返回 {cause: {app: n}}"""
+    """Returns {cause: {app: n}}"""
     d = {c: {a: 0 for a in apps} for c in causes}
     for r in rows:
         c, a = cause_fn(r), app_key(r)
@@ -212,13 +213,13 @@ def cause_by_app(rows, cause_fn, causes, apps):
 
 
 def cause_by_cols(rows, cause_fn, causes, cols):
-    """返回 {cause: [n per col]}"""
+    """Returns {cause: [n per col]}"""
     return {c: [sum(1 for r in rows if cause_fn(r) == c and on(r, col)) for _, col in cols]
             for c in causes}
 
 
 def lift_matrix(rows, cause_fn, cols, min_support: int = 0):
-    """lift(A,B) = n_AB·N/(n_A·n_B)。返回 (降序列表, N)。"""
+    """lift(A,B) = n_AB·N/(n_A·n_B). Returns (list in descending order, N)."""
     n = len(rows)
     out = []
     for cause in dict.fromkeys(cause_fn(r) for r in rows):
@@ -234,7 +235,7 @@ def lift_matrix(rows, cause_fn, cols, min_support: int = 0):
 
 
 def both_sides(data, min_cause: int, min_fix: int):
-    """lift 只在 cause 与 fix 两侧样本都够大时才有统计意义。"""
+    """A lift is statistically meaningful only when both cause and fix sides have enough samples."""
     return [x for x in data if x[4] >= min_cause and x[5] >= min_fix]
 
 
@@ -256,15 +257,15 @@ def md_table(header, rows) -> str:
 
 def main(argv=None) -> int:
     here = Path(__file__).resolve().parent
-    root = here.parent.parent  # 仓库根 / repository root
-    ap = argparse.ArgumentParser(description="复现 Table 6/7/9/10/11 与 lift")
+    root = here.parent.parent  # repository root
+    ap = argparse.ArgumentParser(description="reproduce Tables 6/7/9/10/11 and the lifts")
     ap.add_argument("--data-dir", default=str(root / "data"))
     ap.add_argument("--out-dir", default=str(root / "data" / "tables"))
     ap.add_argument("--report", default=str(root / "report" / "appendix" / "tables_6_11.md"))
     ap.add_argument("--min-support", type=int, default=10,
-                    help="lift 只报 cause 样本数 > 此值的组合（论文用 10）")
+                    help="report lifts only for causes with more than this many samples (the paper uses 10)")
     ap.add_argument("--min-fix-support", type=int, default=10,
-                    help="双边过滤时 fix 类别的最小样本数，仅影响报告里的对照表")
+                    help="minimum fix-class sample size for the two-sided filter; affects only the comparison tables in the report")
     args = ap.parse_args(argv)
 
     data_dir, out_dir = Path(args.data_dir), Path(args.out_dir)
@@ -274,13 +275,13 @@ def main(argv=None) -> int:
     bad_rows = [r["uid"] for r in blocking if cause_of_blocking(r) == "?"]
     bad_rows += [r["uid"] for r in nonblocking if cause_of_nonblocking(r) == "?"]
     if bad_rows:
-        print(f"[err] 有行未落到任何 cause 类别：{bad_rows}", file=sys.stderr)
+        print(f"[err] rows falling into no cause category: {bad_rows}", file=sys.stderr)
         return 3
 
     c6 = [c for c, _ in CAUSE6]
     c9 = [c for c, _ in CAUSE9]
 
-    # ---------------- 五张表
+    # ---------------- the five tables
     m6 = cause_by_app(blocking, cause_of_blocking, c6, APPS)
     m7 = cause_by_cols(blocking, cause_of_blocking, c6, FIX7)
     m9 = cause_by_app(nonblocking, cause_of_nonblocking, c9, APPS)
@@ -293,7 +294,7 @@ def main(argv=None) -> int:
     tot10 = [sum(m10[c][i] for c in c9) for i in range(len(FIX10))]
     tot11 = [sum(m11[c][i] for c in c9) for i in range(len(PRIM11))]
 
-    # ---------------- 逐格比对
+    # ---------------- cell-by-cell comparison
     diffs = []
 
     def cmp_app(name, mat, paper, causes):
@@ -330,12 +331,12 @@ def main(argv=None) -> int:
     lnp, _ = lift_matrix(nonblocking, cause_of_nonblocking, PRIM11, args.min_support)
     lnp_all, _ = lift_matrix(nonblocking, cause_of_nonblocking, PRIM11, 0)
 
-    # 双边过滤：cause 与 fix 两侧都要求样本数达标，用于和论文的排序对照
+    # two-sided filter: both cause and fix sides must reach the sample threshold, for ordering comparison with the paper
     lb_bs = both_sides(lb_all, args.min_support, args.min_fix_support)
     lns_bs = both_sides(lns_all, args.min_support, args.min_fix_support)
     lnp_bs = both_sides(lnp_all, args.min_support, args.min_fix_support)
 
-    # ---------------- 落盘：CSV
+    # ---------------- write CSVs
     write_csv(out_dir / "table6_blocking_cause_app.csv",
               ["cause"] + APPS + ["Total"],
               [[c] + [m6[c][a] for a in APPS] + [sum(m6[c].values())] for c in c6]
@@ -363,21 +364,21 @@ def main(argv=None) -> int:
     write_csv(out_dir / "lift_nonblocking_primitive.csv", lift_hdr,
               [[f"{v:.2f}", a, b, n_ab, n_a, n_b, n_nb] for v, a, b, n_ab, n_a, n_b in lnp_all])
 
-    # ---------------- 报告
+    # ---------------- report
     md = []
-    md.append("# Table 6 / 7 / 9 / 10 / 11 复现")
+    md.append("# Reproduction of Tables 6 / 7 / 9 / 10 / 11")
     md.append("")
-    md.append("由 `code/analysis/05_stats_figures.py` 生成，数据源为 artifact 的两张 "
-              "one-hot 标注表（blocking 85 行、non-blocking 86 行）。")
+    md.append("Generated by `code/analysis/05_stats_figures.py`; the data source is the artifact's two "
+              "one-hot annotation tables (blocking 85 rows, non-blocking 86 rows).")
     md.append("")
-    md.append("**口径声明**：本报告复现的是论文的统计口径与算术，不是重读 171 条补丁——"
-              "人工判读那一步（19 项里的第 3 项）我们主动跳过，全部沿用 artifact 标签。"
-              "因此「五张表逐格一致」证明的是汇总与计算没走样，不代表独立复核过每一条标注。")
+    md.append("**Scope declaration**: this report reproduces the paper's statistical rules and arithmetic, not a rereading of all 171 patches — "
+              "the manual-judging step (item 3 of the 19) is deliberately skipped and every artifact label is used as-is. "
+              "So \"all five tables match cell for cell\" proves the aggregation and arithmetic are faithful, not that each annotation was independently verified.")
     md.append("")
-    md.append(f"逐格比对结果：**{'全部一致' if not diffs else f'{len(diffs)} 处不一致'}**。")
+    md.append(f"Cell-by-cell comparison: **{'all match' if not diffs else f'{len(diffs)} mismatches'}**.")
     md.append("")
 
-    md.append("## Table 6　blocking bug 的根因 × 应用")
+    md.append("## Table 6  Root cause of blocking bugs × application")
     md.append("")
     md.append(md_table(["cause"] + APPS + ["Total"],
                        [[c] + [m6[c][a] for a in APPS] + [sum(m6[c].values())] for c in c6]
@@ -385,21 +386,21 @@ def main(argv=None) -> int:
     md.append("")
     sm6 = sum(sum(m6[c].values()) for c in c6[:3])
     mp6 = sum(sum(m6[c].values()) for c in c6[3:])
-    md.append(f"论文合计 28 / 5 / 3 / 29 / 16 / 4（N={sum(tot6)}）；"
-              f"共享内存 {sm6}（{sm6 * 100 / sum(tot6):.0f}%）、"
-              f"消息传递 {mp6}（{mp6 * 100 / sum(tot6):.0f}%）。")
+    md.append(f"Paper totals 28 / 5 / 3 / 29 / 16 / 4 (N={sum(tot6)}); "
+              f"shared memory {sm6} ({sm6 * 100 / sum(tot6):.0f}%), "
+              f"message passing {mp6} ({mp6 * 100 / sum(tot6):.0f}%).")
     md.append("")
 
-    md.append("## Table 7　blocking bug 的修复策略 × 根因")
+    md.append("## Table 7  Repair strategy of blocking bugs × root cause")
     md.append("")
     md.append(md_table(["cause"] + [l for l, _ in FIX7] + ["Total"],
                        [[c] + m7[c] + [sum(m7[c])] for c in c6]
                        + [["**Total**"] + tot7 + [sum(tot7)]]))
     md.append("")
-    md.append("注：85 条 blocking bug 各有且仅有一个策略标记，行合计与列合计都是 85。")
+    md.append("Note: each of the 85 blocking bugs carries exactly one strategy label, so both row and column totals are 85.")
     md.append("")
 
-    md.append("## Table 9　non-blocking bug 的根因 × 应用")
+    md.append("## Table 9  Root cause of non-blocking bugs × application")
     md.append("")
     md.append(md_table(["cause"] + APPS + ["Total"],
                        [[c] + [m9[c][a] for a in APPS] + [sum(m9[c].values())] for c in c9]
@@ -407,30 +408,30 @@ def main(argv=None) -> int:
     md.append("")
     sm9 = sum(sum(m9[c].values()) for c in c9[:4])
     mp9 = sum(sum(m9[c].values()) for c in c9[4:])
-    md.append(f"论文合计 46 / 11 / 6 / 6 / 16 / 1（N={sum(tot9)}）；"
-              f"共享内存 {sm9}（{sm9 * 100 / sum(tot9):.0f}%）、"
-              f"消息传递 {mp9}（{mp9 * 100 / sum(tot9):.0f}%）。")
+    md.append(f"Paper totals 46 / 11 / 6 / 6 / 16 / 1 (N={sum(tot9)}); "
+              f"shared memory {sm9} ({sm9 * 100 / sum(tot9):.0f}%), "
+              f"message passing {mp9} ({mp9 * 100 / sum(tot9):.0f}%).")
     md.append("")
 
-    md.append("## Table 10　non-blocking bug 的修复策略 × 根因")
+    md.append("## Table 10  Repair strategy of non-blocking bugs × root cause")
     md.append("")
     md.append(md_table(["cause"] + [l for l, _ in FIX10] + ["Total"],
                        [[c] + m10[c] + [sum(m10[c])] for c in c9]
                        + [["**Total**"] + tot10 + [sum(tot10)]]))
     md.append("")
-    md.append("论文把 Adds+Moves 合称「限制时序」，合计 59/86 = 69%。")
+    md.append("The paper groups Adds+Moves as \"timing constraints\", 59/86 = 69% in total.")
     md.append("")
 
-    md.append("## Table 11　non-blocking 补丁里用到的同步原语")
+    md.append("## Table 11  Synchronisation primitives used in the non-blocking patches")
     md.append("")
     md.append(md_table(["cause"] + [l for l, _ in PRIM11] + ["Marks"],
                        [[c] + m11[c] + [sum(m11[c])] for c in c9]
                        + [["**Total**"] + tot11 + [sum(tot11)]]))
     md.append("")
-    md.append("注：一条 bug 的补丁里可以出现多种原语，故格子总和 "
-              f"{sum(tot11)} 大于 bug 数 86（论文未报「多于一个原语」的条数，"
-              "artifact 的 `more than one` 列为 10）。最后一行是原语标记的合计，"
-              "与论文 Total 行 32 / 19 / 10 / 7 / 4 / 3 / 19 一致。")
+    md.append("Note: one bug's patch can contain several primitives, so the cell total "
+              f"{sum(tot11)} exceeds the 86 bugs (the paper does not report how many bugs use more than one; "
+              "the artifact's `more than one` column is 10). The last row is the total of primitive marks, "
+              "matching the paper's Total row 32 / 19 / 10 / 7 / 4 / 3 / 19.")
     md.append("")
 
     def find(data, cause, label):
@@ -439,94 +440,93 @@ def main(argv=None) -> int:
                 return v
         return None
 
-    md.append(f"## lift：blocking × 修复策略（N={n_b}）")
+    md.append(f"## lift: blocking × repair strategy (N={n_b})")
     md.append("")
-    md.append(f"左表只过滤 cause（样本 > {args.min_support}），即论文字面口径；"
-              f"右表两侧都要求 > {args.min_fix_support}。")
+    md.append(f"The left table filters only the cause side (samples > {args.min_support}), i.e. the paper's literal rule; "
+              f"the right table requires > {args.min_fix_support} on both sides.")
     md.append("")
     md.append(md_table(["lift", "cause", "fix", "n_AB", "n_A", "n_B"],
                        [[f"{v:.2f}", a, b, n_ab, n_a, n_b] for v, a, b, n_ab, n_a, n_b in lb[:8]]))
     md.append("")
-    md.append(md_table(["lift", "cause 样本", "fix 样本", "cause", "fix"],
+    md.append(md_table(["lift", "cause samples", "fix samples", "cause", "fix"],
                        [[f"{v:.2f}", n_a, n_b, a, b] for v, a, b, _, n_a, n_b in lb_bs[:8]]))
     md.append("")
-    md.append("论文：Mutex×Moves = 1.52（最强）、Chan×Adds = 1.42（第二），"
-              "「其余均低于 1.16」。")
-    md.append("")
+    md.append("Paper: Mutex×Moves = 1.52 (strongest), Chan×Adds = 1.42 (second), "
+              "\"all others below 1.16\".")
 
-    md.append(f"## lift：non-blocking × 修复策略（N={n_nb}）")
+    md.append(f"## lift: non-blocking × repair strategy (N={n_nb})")
     md.append("")
     md.append(md_table(["lift", "cause", "strategy", "n_AB", "n_A", "n_B"],
                        [[f"{v:.2f}", a, b, n_ab, n_a, n_b] for v, a, b, n_ab, n_a, n_b in lns[:8]]))
     md.append("")
-    md.append(md_table(["lift", "cause 样本", "策略样本", "cause", "strategy"],
+    md.append(md_table(["lift", "cause samples", "strategy samples", "cause", "strategy"],
                        [[f"{v:.2f}", n_a, n_b, a, b] for v, a, b, _, n_a, n_b in lns_bs[:8]]))
     md.append("")
-    md.append("论文：anon.×Data Private = 2.23、misusing chan×Moves = 2.21。")
+    md.append("Paper: anon.×Data Private = 2.23, misusing chan×Moves = 2.21.")
     md.append("")
 
-    md.append(f"## lift：non-blocking × 补丁原语（N={n_nb}）")
+    md.append(f"## lift: non-blocking × patch primitive (N={n_nb})")
     md.append("")
     md.append(md_table(["lift", "cause", "primitive", "n_AB", "n_A", "n_B"],
                        [[f"{v:.2f}", a, b, n_ab, n_a, n_b] for v, a, b, n_ab, n_a, n_b in lnp[:8]]))
     md.append("")
-    md.append(md_table(["lift", "cause 样本", "原语样本", "cause", "primitive"],
+    md.append(md_table(["lift", "cause samples", "primitive samples", "cause", "primitive"],
                        [[f"{v:.2f}", n_a, n_b, a, b] for v, a, b, _, n_a, n_b in lnp_bs[:8]]))
     md.append("")
-    md.append("论文：misusing chan×Channel = 2.7（最强）。")
+    md.append("Paper: misusing chan×Channel = 2.7 (strongest).")
     md.append("")
 
-    # ---------------- 与论文对话
+    # ---------------- dialogue with the paper
     cmp_rows = []
     for cause, label, paper_v in PAPER_LIFT["blocking"]:
         got = find(lb_all, cause, label)
         cmp_rows.append(["blocking", f"{cause} × {label}", f"{paper_v:.2f}", f"{got:.2f}",
-                         "一致" if abs(got - paper_v) < 0.006 else f"差 {got - paper_v:+.2f}"])
+                         "match" if abs(got - paper_v) < 0.006 else f"off by {got - paper_v:+.2f}"])
     for cause, label, paper_v in PAPER_LIFT["nonblocking_strategy"]:
         got = find(lns_all, cause, label)
         cmp_rows.append(["non-blocking", f"{cause} × {label}", f"{paper_v:.2f}", f"{got:.2f}",
-                         "一致" if abs(got - paper_v) < 0.006 else f"差 {got - paper_v:+.2f}"])
+                         "match" if abs(got - paper_v) < 0.006 else f"off by {got - paper_v:+.2f}"])
     for cause, label, paper_v in PAPER_LIFT["nonblocking_primitive"]:
         got = find(lnp_all, cause, label)
         cmp_rows.append(["non-blocking", f"{cause} × {label}", f"{paper_v:.2f}", f"{got:.2f}",
-                         "一致" if abs(got - paper_v) < 0.006 else f"差 {got - paper_v:+.2f}"])
+                         "match" if abs(got - paper_v) < 0.006 else f"off by {got - paper_v:+.2f}"])
 
-    md.append("## lift 数值与论文逐条对照")
+    md.append("## lift values compared one by one with the paper")
     md.append("")
-    md.append(md_table(["分组", "组合", "论文", "本文", "判定"], cmp_rows))
+    md.append(md_table(["Group", "Combination", "Paper", "Ours", "Verdict"], cmp_rows))
     md.append("")
 
-    md.append("## 与论文的三处对话")
+    md.append("## Three points of dialogue with the paper")
     md.append("")
     chan_change = find(lb_all, "Chan", "Changes")
     mutex_removes = find(lb_all, "Mutex", "Removes")
     chan_channel = find(lnp_all, "chan", "Channel")
-    md.append(f"**1）Table 6/7/9/10/11 五张表逐格一致。** 85 + 86 条标注一行不差，"
-              "说明我们对 artifact 列名的映射与论文的统计口径相同。这是后面 lift 可比的前提。")
+    md.append(f"**1) All five tables match cell for cell.** The 85 + 86 annotations do not differ in a single row, "
+              "showing our mapping of the artifact column names uses the same rules as the paper's statistics. That is the premise for the lifts being comparable.")
     md.append("")
-    md.append(f"**2）blocking lift 的排序取决于「>10」过滤在哪一维生效。** 论文只写"
-              "「categories that have more than 10 blocking bugs」，没说 fix 类别是否也过滤。"
-              f"按字面只过滤 cause，Chan×Changes = {chan_change:.2f}（5·85/(29·9)）会排第一，"
-              "与论文「Mutex×Moves 最强、Chan×Adds 第二」矛盾；"
-              "把 fix 侧也要求 ≥10 后，Chan×Changes（fix 样本 9）与 Chan w/×Changes（2）被排除，"
-              f"排序立刻回到 1.52 / 1.42，只剩 Chan×Misc. = 1.17 比论文的「below 1.16」高 0.01"
-              f"（精确值 1.172，四舍五入边界），以及 Mutex×Removes = {mutex_removes:.2f} "
-              "正好压在 1.16 上。也就是说论文的排序只在「双侧过滤」这一口径下站得住，"
-              "而正文没写清过滤作用在哪一维；我们不替他选口径，两种都列出来。")
+    md.append(f"**2) The blocking lift ordering depends on which dimension the \">10\" filter applies to.** The paper writes only "
+              "\"categories that have more than 10 blocking bugs\" and does not say whether fix categories are filtered too. "
+              f"Filtering the cause side literally, Chan×Changes = {chan_change:.2f} (5·85/(29·9)) ranks first, "
+              "contradicting the paper's \"Mutex×Moves strongest, Chan×Adds second\"; "
+              "requiring ≥10 on the fix side too excludes Chan×Changes (9 fix samples) and Chan w/×Changes (2), "
+              f"and the ordering snaps back to 1.52 / 1.42, leaving only Chan×Misc. = 1.17, which is 0.01 above the paper's \"below 1.16\" "
+              f"(exactly 1.172, a rounding boundary), plus Mutex×Removes = {mutex_removes:.2f} "
+              "sitting right on 1.16. In other words the paper's ordering only holds under the two-sided filter, "
+              "while the text never says which dimension the filter applies to; we do not choose a rule for them and list both.")
     md.append("")
-    md.append(f"**3）non-blocking 三个 lift 中两个精确命中。** anon.×Data Private = "
-              f"{find(lns_all, 'anon.', 'Data Private'):.2f}（论文 2.23）、"
-              f"chan×Moves = {find(lns_all, 'chan', 'Moves'):.2f}（论文 2.21），"
-              f"排序也对。chan×Channel 我们算 {chan_channel:.2f}，论文报 2.7，"
-              "差 15%。要凑出 2.7，需要 n(Channel)=22（而非 Table 11 的 19）或 N≈75——"
-              "推测论文在 P(B) 里算的是「补丁中出现 channel 的次数」而非「用了 channel 的 bug 数」，"
-              "一条 bug 的补丁可以出现多个 channel 操作。这一点论文没写清，我们不硬凑。")
+    md.append(f"**3) Two of the three non-blocking lifts hit exactly.** anon.×Data Private = "
+              f"{find(lns_all, 'anon.', 'Data Private'):.2f} (paper 2.23), "
+              f"chan×Moves = {find(lns_all, 'chan', 'Moves'):.2f} (paper 2.21), "
+              f"with the same ordering. chan×Channel comes out at {chan_channel:.2f} for us versus the paper's 2.7, "
+              "a 15% gap. To reach 2.7 one would need n(Channel)=22 (not Table 11's 19) or N≈75 — "
+              "the guess is that the paper's P(B) counts \"occurrences of channel in patches\" rather than \"bugs using channel\", "
+              "since one bug's patch can contain several channel operations. The paper does not say, and we do not force the number.")
     md.append("")
 
     if diffs:
-        md.append("## 与论文的差异")
+        md.append("## Differences from the paper")
         md.append("")
-        md.append(md_table(["表", "行", "本仓复算", "论文"], [list(d) for d in diffs]))
+        md.append(md_table(["Table", "Row", "Our recomputation", "Paper"], [list(d) for d in diffs]))
         md.append("")
 
     Path(args.report).parent.mkdir(parents=True, exist_ok=True)

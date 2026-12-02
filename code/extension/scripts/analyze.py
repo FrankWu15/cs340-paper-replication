@@ -42,7 +42,7 @@ for r in rows:
 cases = sorted({r["case"] for r in rows if r["phase"] == "plain"})
 levels = sorted({r["gp"] for r in rows if r["phase"] == "plain"})
 
-lines = ["# ext-v2 结果", "", "## D1 触发率（plain binary，触发率 + Wilson 95% CI）", "",
+lines = ["# ext-v2 results", "", "## D1 Trigger rate (plain binary; rate + Wilson 95% CI)", "",
          "| case | class | " + " | ".join(f"gp={g}" for g in levels) + " |",
          "|" + "---|" * (len(levels) + 2)]
 
@@ -62,8 +62,8 @@ for c in cases:
 lines.append("")
 
 # ---------- D1b: false-negative risk of "3 clean runs => not reproduced" ----------
-lines += ["## D1b 若只跑 3 次、全干净就判「未复现」的假阴性概率", "",
-          "对每档触发概率 p，误判概率 = (1-p)^3。", "",
+lines += ["## D1b False-negative probability if only 3 runs are made and \"all clean\" is read as \"not reproduced\"", "",
+          "For each trigger probability p, the misjudgement probability is (1-p)^3.", "",
           "| case | " + " | ".join(f"gp={g}" for g in levels) + " |",
           "|" + "---|" * (len(levels) + 1)]
 for c in cases:
@@ -84,7 +84,7 @@ for r in rows:
         ragg[key][0] += r["race_flag"]
 
 race_cases = sorted({r["case"] for r in rows if r["phase"] == "race"})
-lines += ["## D2 竞态检出率（-race binary，'WARNING: DATA RACE' 出现率 + Wilson 95% CI）", "",
+lines += ["## D2 Race detection rate (-race binary; rate of 'WARNING: DATA RACE' + Wilson 95% CI)", "",
           "| case | " + " | ".join(f"gp={g}" for g in levels) + " |",
           "|" + "---|" * (len(levels) + 1)]
 for c in race_cases:
@@ -92,7 +92,7 @@ for c in race_cases:
     for g in levels:
         k, n = ragg[(c, g)]
         if n == 0:
-            cells.append("—"); continue
+            cells.append("-"); continue
         p, lo, hi = wilson(k, n)
         cells.append(f"{k}/{n} ({p*100:.0f}%)")
         summ_rows.append([c, "non-blocking", g, "race", n, k, f"{p:.4f}", f"{lo:.4f}", f"{hi:.4f}"])
@@ -104,15 +104,15 @@ inten = defaultdict(list)
 for r in rows:
     if r["phase"] == "plain" and r["trig"] == 1:
         inten[(r["case"], r["gp"])].append(r["metric"])
-lines += ["## D1c 触发强度（仅统计已触发的运行，违规/不一致次数均值）", "",
-          "这一维才是并行度影响最大的地方：'触发与否'在 gp≥2 就饱和，但'触发得多猛'随核数放大一个量级。", "",
+lines += ["## D1c Trigger intensity (triggered runs only; mean violations/inconsistencies)", "",
+          "This is the dimension where parallelism matters most: 'whether it triggers' saturates at gp>=2, but 'how hard it triggers' grows by an order of magnitude with core count.", "",
           "| case | " + " | ".join(f"gp={g}" for g in levels) + " |",
           "|" + "---|" * (len(levels) + 1)]
 for c in cases:
     cells = []
     for g in levels:
         v = inten.get((c, g), [])
-        cells.append(f"{sum(v)/len(v):.1f}" if v else "—")
+        cells.append(f"{sum(v)/len(v):.1f}" if v else "-")
     lines.append(f"| {c} | " + " | ".join(cells) + " |")
 lines.append("")
 fix = defaultdict(lambda: [0, 0])
@@ -120,10 +120,10 @@ for r in rows:
     if r["phase"] == "fixed":
         fix[r["case"]][1] += 1
         fix[r["case"]][0] += r["trig"]
-lines += ["## 对照组：fixed 版触发率（应全 0）", ""]
+lines += ["## Control group: trigger rate of the fixed build (should be all 0)", ""]
 for c in sorted(fix):
     k, n = fix[c]
-    lines.append(f"- `{c}`：{k}/{n} 触发")
+    lines.append(f"- `{c}`: {k}/{n} triggered")
 
 os.makedirs(FIGDIR, exist_ok=True)
 with open(OUT_SUMM, "w", encoding="utf-8", newline="") as f:
@@ -185,7 +185,7 @@ if HAVE_PIL:
         for i, g in enumerate(levels):
             cxp = x0 + (w * (i + 0.5) / n)
             draw.text((cxp - 18, y0 + h + 8), f"gp={g}", fill=FG, font=font(14))
-            draw.text((cxp - 14, y0 + h + 26), f"{g}核" if g == 1 else "", fill=(120,120,120), font=font(11))
+            draw.text((cxp - 14, y0 + h + 26), f"{g} cores" if g == 1 else "", fill=(120,120,120), font=font(11))
 
     img = Image.new("RGB", (1960, 640), BG); d = ImageDraw.Draw(img)
     d.text((40, 22), "Ext-v2: scheduler parallelism vs trigger rate, trigger intensity, and race-detector hit rate", fill=FG, font=font(23))

@@ -1,5 +1,5 @@
-// k8s#30872 修复版 —— 锁内只取 informer 列表，锁外再调 HasSynced()，
-// 回调拿锁时外层已经不持锁，不再自死锁。
+// k8s#30872, fixed version -- take the informer list under the lock, call HasSynced() after
+// unlocking; when the callback takes the lock, the outer frame no longer holds it and there is no self-deadlock.
 package main
 
 import (
@@ -33,7 +33,7 @@ func (f *federatedInformer) NotifyClusterUpdate() {
 	f.updates++
 }
 
-// ClustersSynced 对应补丁后的实现。
+// ClustersSynced corresponds to the patched implementation.
 func (f *federatedInformer) ClustersSynced(clusters []string) bool {
 	okSoFar, informersToCheck := func() (bool, []*informer) {
 		f.mu.Lock()
@@ -57,7 +57,7 @@ func (f *federatedInformer) ClustersSynced(clusters []string) bool {
 		return false
 	}
 
-	// 锁外检查：HasSynced 的回调可以安全地拿锁
+	// check outside the lock: the HasSynced callback can safely take it
 	for _, in := range informersToCheck {
 		if !in.HasSynced() {
 			return false
