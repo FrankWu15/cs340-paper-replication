@@ -117,11 +117,24 @@ docker `0d9e543`, Moby#16309) and **must not be counted in the numerator**.
 presentation:
 
 - **real-repo** (the upstream function body runs as-is): `boltdb-392`, grpc 793/1293/1424/1459/1850,
-  `etcd-4033`/`4474`/`6278`, `moby-8909`, `moby-256` — **11** cases.
+  `etcd-4033`/`4474`/`6278`, `moby-8909`, `moby-256`, `boltdb-341`, `boltdb-7fb06fee`, `grpc-1667`,
+  `grpc-1687` — **15** cases.
 - **minimal** (call sequence reconstructed from the patch, rewritten in the standard library): `etcd-4679`/`5509`/`6937`,
-  `moby-27782`, `moby-28682`, `kubernetes-30872`, `kubernetes-36377`, `cockroachdb-17112` — **8** cases.
-- The remaining 5 (`boltdb-341`, `boltdb-7fb06fee`, `grpc-1667`, `grpc-1687`, `moby-17176`) carry no explicit form
-  label in the current documentation; **do not draw a conclusion on their behalf**.
+  `moby-27782`, `moby-28682`, `kubernetes-30872`, `kubernetes-36377`, `cockroachdb-17112`, `moby-17176` — **9** cases.
+
+The five cases that used to be unlabelled are now settled from the case directories themselves, and the verdicts
+match the `kind` column of [`P5-CHECKLIST.md`](P5-CHECKLIST.md):
+
+| Case | Form | Evidence in the repository |
+|---|---|---|
+| `boltdb-341` | real-repo | `code/cases/non-blocking/boltdb-341/code/main.go` imports `github.com/boltdb/bolt` and drives the real `Close` / `Update` path (the patch's own test proved ineffective, hence three probes) |
+| `boltdb-7fb06fee` | real-repo | the case runs the repository's own `TestParallelTransactions` in the real checkout (`cd $GOPATH/src/github.com/boltdb/bolt`, `go test -race`) |
+| `grpc-1667` | real-repo | `run.sh` calls `code/harness/p4_probe.sh` with `$HOME/gopath/src/google.golang.org/grpc` at `a62701e4`; the probe is `package grpc_test` |
+| `grpc-1687` | real-repo | `run.sh` calls `code/harness/p4_case.sh` on the real grpc tree at `c6b46087`, running the official `transport` test |
+| `moby-17176` | minimal | the reproduction body is a hand-written `Reproduction code/moby17176.go`; the official Docker regression test was executed alongside as corroboration, not as the measurement |
+
+For detector bookkeeping this matters: the four real-repo non-blocking cases are exactly the "upstream subset of 4"
+in Table 12 (`grpc#1667` the only one that reports a race), and `moby-17176` adds to the minimal blocking side.
 
 What minimal proves is "this call sequence deadlocks / reads dirty state", not "the upstream program, when really run,
 fails in the same way". That boundary bears directly on the two tables below; do not mix the classes.

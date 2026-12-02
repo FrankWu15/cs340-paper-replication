@@ -182,9 +182,17 @@ the evidence differs a lot:
 
 | Form | Meaning | Count | Which |
 |---|---|---:|---|
-| **real-repo** | The upstream function body runs as-is; we only add a driver | **11** | `boltdb-392`, grpc 793/1293/1424/1459/1850, `etcd-4033`/`4474`/`6278`, `moby-8909`, `moby-256` |
-| **minimal** | The call sequence is reconstructed from the patch; the standard library is rewritten in a few dozen lines | **8** | `etcd-4679`/`5509`/`6937`, `moby-27782`, `moby-28682`, `kubernetes-30872`, `kubernetes-36377`, `cockroachdb-17112` |
-| Unlabelled | Early cases; the current documentation records no form | 5 | `boltdb-341`, `boltdb-7fb06fee`, `grpc-1667`, `grpc-1687`, `moby-17176` |
+| **real-repo** | The upstream function body runs as-is; we only add a driver | **15** | `boltdb-392`, grpc 793/1293/1424/1459/1850, `etcd-4033`/`4474`/`6278`, `moby-8909`, `moby-256`, `boltdb-341`, `boltdb-7fb06fee`, `grpc-1667`, `grpc-1687` |
+| **minimal** | The call sequence is reconstructed from the patch; the standard library is rewritten in a few dozen lines | **9** | `etcd-4679`/`5509`/`6937`, `moby-27782`, `moby-28682`, `kubernetes-30872`, `kubernetes-36377`, `cockroachdb-17112`, `moby-17176` |
+
+The last four real-repo cases were confirmed from the case directories, not from memory: `boltdb-341`'s
+`code/main.go` imports `github.com/boltdb/bolt` and drives the real `Close`/`Update` path; `boltdb-7fb06fee`
+runs upstream's own `TestParallelTransactions` inside the real checkout (`cd $GOPATH/src/github.com/boltdb/bolt`,
+`go test -race`); `grpc-1667` and `grpc-1687` compile their probe (`package grpc_test`) and the `transport`
+package test against the real `google.golang.org/grpc` tree at the buggy and fixed commits
+(`code/cases/non-blocking/grpc-1667/run.sh`, `grpc-1687/run.sh`). `moby-17176` stays minimal: its reproduction
+body is a hand-written `moby17176.go`; the official Docker regression test was executed alongside as
+corroboration, not as the measurement.
 
 **What minimal can prove.** That "this call sequence self-locks / reads dirty state", and that "after applying the
 patch it no longer happens". For mechanism classification of the Table 6/7 kind, that is sufficient evidence.
@@ -415,17 +423,17 @@ documentation does not record.
 | `blocking/kubernetes-30872` | Call sequence reconstructed from the patch | minimal |
 | `blocking/kubernetes-62464-20697` | Outside the set (#62464 + #20697, 2 bugs), minimal reproduction | minimal |
 | `blocking/moby-0d9e543` | Outside the set, docker source excerpt | to be confirmed |
-| `blocking/moby-17176` | Early case | unlabelled |
+| `blocking/moby-17176` | Hand-written minimal reproduction (`Reproduction code/moby17176.go`); the official Docker regression test runs alongside as corroboration | minimal |
 | `blocking/moby-256` | Upstream moby 1.3 source + old Go 1.5.4 toolchain | real-repo |
 | `blocking/moby-27782` | real-repo attempted and failed, fell back to minimal (the hang site is unrelated to the patch) | minimal |
 | `blocking/moby-8909` | Upstream moby source + old Go toolchain | real-repo |
-| `non-blocking/boltdb-341` | Early case; the patch's built-in test proved ineffective, replaced by an independent probe | unlabelled |
-| `non-blocking/boltdb-7fb06fee` | Early case | unlabelled |
+| `non-blocking/boltdb-341` | Upstream bolt source: `code/main.go` imports `github.com/boltdb/bolt`; the patch's own test proved ineffective, so three probes drive the real `Close` / `Update` API | real-repo |
+| `non-blocking/boltdb-7fb06fee` | Upstream bolt source: runs the repository's own `TestParallelTransactions` under `-race` in the real checkout | real-repo |
 | `non-blocking/cockroachdb-17112` | Call sequence reconstructed from the patch | minimal |
 | `non-blocking/etcd-4997` | Outside the set; measured with `-race`, includes `real-source-evidence/` | to be confirmed |
 | `non-blocking/grpc-1546` | Outside the set, WriteStatus race | to be confirmed |
-| `non-blocking/grpc-1667` | Early case | unlabelled |
-| `non-blocking/grpc-1687` | Early case (first run recorded as `NOTRUN` because the test package directory was wrong) | unlabelled |
+| `non-blocking/grpc-1667` | Upstream grpc-go source at the buggy/fixed commits + probe test in `package grpc_test` | real-repo |
+| `non-blocking/grpc-1687` | Upstream grpc-go source at the buggy/fixed commits + the official `transport` package test (first run recorded as `NOTRUN` because the test package directory was wrong) | real-repo |
 | `non-blocking/kubernetes-36377` | Call sequence reconstructed from the patch | minimal |
 | `non-blocking/kubernetes-9926` | Outside the set; measured with `-race` | to be confirmed |
 | `non-blocking/moby-28682` | Call sequence reconstructed from the patch | minimal |
