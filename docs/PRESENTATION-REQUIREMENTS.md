@@ -1,147 +1,161 @@
-# 演示要求（CS340 操作系统，2026–2027 学年）
+# Presentation Requirements (CS340 Operating Systems, AY 2026–2027)
 
-> **来源**：课程 PDF《Presentation Instruction》。本文件是中文整理版，原文英文表述见课程目录下的
-> `2609_CS340_演示要求_英文原文.txt`（当前机器上未找到该文件，补到后应逐条核对本文件）。
+> **Source**: the course PDF "Presentation Instruction". This file restates it for the group; the original English
+> wording is in `2609_CS340_presentation_instruction.txt` in the course folder (not found on this machine — check
+> this file line by line once it turns up).
 >
-> **语言硬约束**：演示与 Q&A **全部用英语**。本文用中文写清要求，关键术语保留英文，
-> 便于现场直接使用。
+> **Hard language constraint**: the presentation and the Q&A are **entirely in English**.
 
 ---
 
-## 0. 一句话
+## 0. In One Line
 
-5 分钟讲完一项操作系统研究 + 2 分钟问答，四个人都要开口，PPT 或 PDF 必须带页码，全程英语。
+Five minutes to explain one operating-systems research paper, plus two minutes of Q&A; all four members must speak;
+the deck (PPT or PDF) must carry page numbers; everything in English.
 
 ---
 
-## 1. 硬性约束
+## 1. Hard Constraints
 
-| 项 | 要求 | 不满足的后果 |
+| Item | Requirement | Consequence of missing it |
 |---|---|---|
-| 时长 | **5 min 演示 + 2 min Q&A**（每组共 7 min） | 超时挤掉结论段，直接压在 Presentation Efficiency（25%） |
-| 载体 | PPT 或 PDF，**必须标页码** | Q&A 被追问「第几页那张图」时无法定位 |
-| 参与 | **每个成员都要讲** | 未参与的学生该项**不计分**（no credit） |
-| 语言 | 演示与问答均为英语 | — |
-| 技术准备 | 提前验证 live demo、终端录屏、虚拟机示例；提前试 HDMI 与 U 盘 | 现场翻车按演示效率扣分 |
+| Duration | **5 min presentation + 2 min Q&A** (7 min per group) | overrunning squeezes out the conclusion and hits Presentation Efficiency (25%) directly |
+| Medium | PPT or PDF, **with page numbers** | when Q&A asks "that figure on which page", you cannot locate it |
+| Participation | **every member must speak** | a student who does not take part gets **no credit** for this item |
+| Language | English for both the talk and the Q&A | — |
+| Technical prep | verify live demos, terminal recordings and VM examples in advance; test HDMI and the USB stick beforehand | a failure on stage costs Presentation Efficiency |
 
-> 原文特意点出：操作系统论文常常要展示代码片段或架构图，**所有多媒体内容都要在演示前测过**。
+> The original specifically notes that OS papers often need code fragments or architecture diagrams, so **all
+> multimedia must be tested before the presentation**.
 
 ---
 
-## 2. 五分钟结构
+## 2. The Five-Minute Structure
 
-| 时间 | 段落 | 必须回答的问题 | 主要评分项 |
+| Time | Segment | Questions it must answer | Main criterion |
 |---:|---|---|---|
-| 1:00 | 引言与问题陈述 | 这是哪一个具体的 OS 挑战？瓶颈 / 可靠性 / 安全漏洞在哪？论文的核心论点是什么？ | Systems Context 10% |
-| 1:00 | 技术方法与研究路径 | 架构或框架长什么样（放图）？数据怎么来（kernel instrumentation / tracing / benchmark）？为什么这样设计而不是别的？ | Technical Accuracy 25% |
-| 1:30 | 主要发现与结果 | 量化结果（吞吐、延迟、开销）？与基线怎么比？这会怎样改变系统的构建或调优方式？**必须用图表** | Technical Accuracy 25% |
-| 1:00 | 批判性分析与局限 | 生产规模还成立吗？硬件 / 内核版本 / 遗留软件能不能集成？安全影响？别人能不能复现？ | Analytical Depth 25% |
-| 0:30 | 结论与影响 | 一句话 takeaway；与当前 OS 设计或新兴硬件趋势的联系 | Systems Context 10% |
+| 1:00 | Introduction and problem statement | Which concrete OS challenge is this? Where is the bottleneck / reliability issue / security hole? What is the paper's core claim? | Systems Context 10% |
+| 1:00 | Technical approach and research path | What does the architecture or framework look like (show a figure)? Where does the data come from (kernel instrumentation / tracing / benchmark)? Why design it this way rather than otherwise? | Technical Accuracy 25% |
+| 1:30 | Main findings and results | Quantitative results (throughput, latency, overhead)? How does it compare with the baseline? How would this change the way the system is built or tuned? **Figures are mandatory** | Technical Accuracy 25% |
+| 1:00 | Critical analysis and limitations | Does it still hold at production scale? Can it integrate with hardware / kernel versions / legacy software? Security impact? Can others reproduce it? | Analytical Depth 25% |
+| 0:30 | Conclusion and impact | One-sentence takeaway; the link to current OS design or emerging hardware trends | Systems Context 10% |
 
-时间账：1 + 1 + 1.5 + 1 + 0.5 = 5 分钟。**结果段最长**，因为它同时吃 Technical Accuracy 和演示说服力。
+The arithmetic: 1 + 1 + 1.5 + 1 + 0.5 = 5 minutes. **The results segment is the longest**, because it carries both
+Technical Accuracy and the persuasiveness of the talk.
 
 ---
 
-## 3. 评分标准
+## 3. Grading Criteria
 
-| 标准 | 占比 | 拿分要点 |
+| Criterion | Weight | How to score |
 |---|---:|---|
-| 技术准确性 Technical Accuracy | **25%** | OS 概念用对、架构讲准、术语恰当（不要混用 process/thread、mutex/semaphore 这类） |
-| 分析深度 Analytical Depth | **25%** | 批判性评估工程权衡；评价实证方法在系统语境下是否站得住；对局限有真思考，不是念免责声明 |
-| 演示效率 Presentation Efficiency | **25%** | 守住 5 分钟；5 分钟内有学术演示的逻辑流；图有效（架构图、性能图）；**主次分明** |
-| 问答能力 Q&A Competence | **15%** | 答得准；压力下能解释技术细节；能接住追问并互动 |
-| 系统背景 Systems Context | **10%** | 讲清对现代 OS 的实际意义、与行业趋势的联系、实现可行性 |
+| Technical Accuracy | **25%** | OS concepts used correctly, architecture described accurately, terminology appropriate (do not conflate process/thread or mutex/semaphore) |
+| Analytical Depth | **25%** | Critically evaluate engineering trade-offs; judge whether the empirical method holds up in a systems context; think genuinely about limitations instead of reciting a disclaimer |
+| Presentation Efficiency | **25%** | stay within 5 minutes; an academic presentation's logical flow within those 5 minutes; effective figures (architecture, performance); **clear primary vs secondary** |
+| Q&A Competence | **15%** | answer accurately; explain technical detail under pressure; engage with follow-up questions |
+| Systems Context | **10%** | convey the practical significance for modern OSes, the link to industry trends, and implementation feasibility |
 
-**25 / 25 / 25 三分天下**——内容和表达同权。凡把 5 分钟全用来堆结果、不留批判性分析的，等于主动放弃 25%。
-
----
-
-## 4. 逐段要求展开
-
-### 4.1 引言与问题陈述（1 min）
-
-三件事必须齐：**系统背景**（哪个 OS 挑战）→ **具体动机**（性能瓶颈 / 可靠性问题 / 安全漏洞）→ **论点陈述**（论文对 OS 的核心贡献）。
-
-不要用「本文提出了一种新方法」开头，要直接给矛盾和代价。
-
-### 4.2 技术方法与研究路径（1 min）
-
-- **系统架构 / 框架设计**：必须有图。架构图、系统调用流程、实验工作流都算。
-- **数据收集方式**：说明是内核插桩、追踪与性能分析，还是基准测试套件——这决定结果的可信边界。
-- **关键工程决策**：为什么选这个架构而不是另一个。这一条是 Analytical Depth 的提前落点。
-
-### 4.3 主要发现与结果（1.5 min）
-
-- 量化结果要落到系统工程关心的量：吞吐量、延迟、开销降低。
-- 必须有**与基线的对比**，单独一个绝对数字没有意义。
-- 必须回答「实际意义」：这会怎样改变 OS 的构建或调优方式。
-- **图表优先**于文字罗列。
-
-### 4.4 批判性分析与局限（1 min）
-
-原文列了四个必答方向，缺一个就少一块分：
-
-1. **可扩展性隐忧**：多核、高负载、生产规模下是否仍然有效？
-2. **兼容性**：硬件架构、内核版本、遗留软件的集成代价。
-3. **安全影响**：所提方法引入的攻击面或防护缺口。
-4. **可复现性**：其他系统研究者能否轻松实现？
-
-这一节不是「本研究有局限性」一句话带过，要给出**具体条件**：在什么配置下会失效、失效后表现是什么。
-
-### 4.5 结论与影响（0.5 min）
-
-- **一句话 takeaway**，给系统从业者的。
-- 与当前 OS 设计或新兴硬件趋势（如新互连、异构核、持久内存）的联系。
+**25 / 25 / 25 — three equal blocks**: content and delivery weigh the same. Spending all five minutes stacking up
+results with no critical analysis is volunteering to give away 25%.
 
 ---
 
-## 5. 学术诚信
+## 4. Segment by Segment
 
-课程对本项有四条明确限制：
+### 4.1 Introduction and Problem Statement (1 min)
 
-1. 直接引用论文的内容**尽量减少**，且**注明出处**。
-2. **所有架构解读与分析必须是自己的**。
-3. **禁止未经批判性评估就使用生成式内容**（generated content）。用了生成内容必须有评估痕迹。
-4. 凡用于理解技术背景的**外部资源均须引用**。
+Three things must all be there: **systems context** (which OS challenge) → **concrete motivation** (performance
+bottleneck / reliability problem / security hole) → **claim statement** (the paper's core contribution to OS).
 
-落地建议：图自己重画并标「adapted from [x]」；引用的数字标页码或表号；用 AI 辅助生成的讲稿/图，要在备注里写清哪部分、怎么核过的。
+Do not open with "this paper proposes a new method"; lead with the tension and the cost.
+
+### 4.2 Technical Approach and Research Path (1 min)
+
+- **System architecture / framework design**: a figure is mandatory. Architecture diagrams, syscall flows and
+  experiment workflows all count.
+- **How data was collected**: state whether it is kernel instrumentation, tracing and profiling, or a benchmark
+  suite — this determines the credibility boundary of the results.
+- **Key engineering decisions**: why this architecture and not another. This is where Analytical Depth is earned
+  early.
+
+### 4.3 Main Findings and Results (1.5 min)
+
+- Quantitative results must land on the quantities systems engineering cares about: throughput, latency, overhead
+  reduction.
+- A **comparison against the baseline** is mandatory; a lone absolute number means nothing.
+- Must answer "what it means in practice": how this changes the way an OS is built or tuned.
+- **Figures before prose lists.**
+
+### 4.4 Critical Analysis and Limitations (1 min)
+
+The original lists four mandatory directions; missing one loses a share of the marks:
+
+1. **Scalability concerns**: does it still hold under many cores, high load, production scale?
+2. **Compatibility**: the integration cost with hardware architectures, kernel versions, legacy software.
+3. **Security impact**: the attack surface or protection gaps the method introduces.
+4. **Reproducibility**: can other systems researchers implement it easily?
+
+This section is not "our study has limitations" and done — it must give **concrete conditions**: under which
+configuration it fails, and what failure looks like.
+
+### 4.5 Conclusion and Impact (0.5 min)
+
+- **One-sentence takeaway**, for systems practitioners.
+- The link to current OS design or emerging hardware trends (new interconnects, heterogeneous cores, persistent
+  memory).
 
 ---
 
-## 6. 演讲用术语对照
+## 5. Academic Integrity
 
-演示必须讲英语，这些词建议直接用英文，不要现场翻译：
+The course sets four explicit limits here:
 
-| 中文 | 英文 |
+1. Directly quoted paper content should be **kept to a minimum** and **attributed**.
+2. **All architectural interpretation and analysis must be your own.**
+3. **Generated content must not be used without critical evaluation**; if generated content is used, the evaluation
+   must be visible.
+4. **Any external resource used to understand the technical background must be cited.**
+
+Practical suggestions: redraw figures yourself and mark them "adapted from [x]"; cite page or table numbers for
+quoted numbers; for AI-assisted scripts or figures, state in the notes which parts and how they were verified.
+
+---
+
+## 6. Terminology to Use on Stage
+
+The presentation is in English; use these terms directly rather than translating on the fly.
+
+| Concept | Term to use |
 |---|---|
-| 死锁 | deadlock |
-| 数据竞争 | data race |
-| 临界区 | critical section |
-| 可重入锁 | reentrant lock |
-| 互斥锁 / 读写锁 | mutex / RWMutex |
-| 竞态条件 | race condition |
-| 消息传递 | message passing |
-| 共享内存 | shared memory |
-| 非阻塞 bug | non-blocking bug |
-| 内核插桩 | kernel instrumentation |
-| 追踪与性能分析 | tracing and profiling |
-| 基准测试套件 | benchmark suite |
-| 吞吐量 / 延迟 / 开销 | throughput / latency / overhead |
-| 基线 | baseline |
-| 可扩展性 | scalability |
-| 可复现性 | reproducibility |
-| 最小可运行复现体 | minimal reproduction |
-| 工程权衡 | engineering trade-off |
+| deadlock | deadlock |
+| data race | data race |
+| critical section | critical section |
+| reentrant lock | reentrant lock |
+| mutex / read-write lock | mutex / RWMutex |
+| race condition | race condition |
+| message passing | message passing |
+| shared memory | shared memory |
+| non-blocking bug | non-blocking bug |
+| kernel instrumentation | kernel instrumentation |
+| tracing and profiling | tracing and profiling |
+| benchmark suite | benchmark suite |
+| throughput / latency / overhead | throughput / latency / overhead |
+| baseline | baseline |
+| scalability | scalability |
+| reproducibility | reproducibility |
+| minimal reproduction body | minimal reproduction |
+| engineering trade-off | engineering trade-off |
 
 ---
 
-## 7. 交稿前自查清单
+## 7. Pre-Submission Self-Check
 
-- [ ] PPT/PDF 有页码
-- [ ] 总时长实测 ≤ 5:00（含切换）
-- [ ] 四人都有发言段，且每段都写进备注
-- [ ] Q&A 预演过 2 分钟，准备了「做没做 / 为什么没做」这类追问的答案
-- [ ] 架构图和性能图各至少一张，且不是论文原图直贴
-- [ ] 批判性分析四问（可扩展性 / 兼容性 / 安全 / 可复现性）逐条有具体条件
-- [ ] 所有引用标注了出处
-- [ ] 现场设备（HDMI、U 盘、录屏）已在教室或同型号设备上试过
+- [ ] the deck (PPT/PDF) has page numbers
+- [ ] total duration measured at ≤ 5:00 (including slide changes)
+- [ ] all four members have a speaking segment, each written into the notes
+- [ ] the Q&A has been rehearsed for 2 minutes, with answers ready for "did you do X / why not" follow-ups
+- [ ] at least one architecture figure and one performance figure, and neither is a screenshot of the paper's own
+- [ ] each of the four critical-analysis questions (scalability / compatibility / security / reproducibility) has
+      concrete conditions
+- [ ] every citation is attributed
+- [ ] the on-site equipment (HDMI, USB stick, screen recording) has been tried in the classroom or on the same model
