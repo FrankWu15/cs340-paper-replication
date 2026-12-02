@@ -1,76 +1,93 @@
-# 11-18 批次说明：etcd 三条 blocking 复现
+# The 11-18 Batch: Three etcd Blocking Reproductions
 
-本批只做一件事：从 `data/repro_targets.csv` 的 **13 条 etcd 目标**里挑 3 条动手复现，产物按 11-14 的统一结构落在本目录。不含报告、不含统计，也不覆盖 11-14 的既有结果。
+This batch does one thing: pick 3 of the **13 etcd targets** in `data/repro_targets.csv` and reproduce them, with
+output landing in this directory under the 11-14 unified structure. No report, no statistics, and no overwriting of
+the existing 11-14 results.
 
-## 1 为什么是这三条
+## 1 Why These Three
 
-13 条 etcd 目标里，blocking 8 条、non-blocking 5 条。挑选标准按优先级：
+Of the 13 etcd targets, 8 are blocking and 5 are non-blocking. The selection criteria, in priority order:
 
-1. **机理能在单机、单进程内闭合** —— 不需要 etcd 集群、Raft 多节点、外部网络对端；
-2. **修复能落到一处具体代码** —— 补丁里能指出"哪一行把锁/通道放错了"，便于最小复现保真；
-3. **判定信号确定** —— 必须能被 Go 内置死锁检测器以 `all goroutines are asleep - deadlock!` 抓到，不依赖超时或概率。
+1. **The mechanism closes inside one machine and one process** — no etcd cluster, no multi-node Raft, no external
+   network counterpart;
+2. **The fix lands on one specific piece of code** — the patch can point at "which line put the lock or channel
+   wrong", which makes a faithful minimal reproduction possible;
+3. **The verdict signal is deterministic** — it must be caught by Go's built-in deadlock detector as
+   `all goroutines are asleep - deadlock!`, not depend on a timeout or on probability.
 
-据此选出的三条，覆盖三种不同的阻塞形态：
+The three selected on that basis cover three distinct blocking shapes:
 
-| 条目 | 形态 | 一句话机理 |
+| Item | Shape | Mechanism in one line |
 |---|---|---|
-| `etcd#6937` | 同一 goroutine 的锁重入 | `bcast()` 持写锁又调 `size()`，`size()` 取同一把 RWMutex 的读锁 |
-| `etcd#5509` | 两 goroutine 的锁顺序反转（ABBA） | `acquire()` 是 `client→r`，`reconnect()` 是 `r→client`，且后者取写锁 |
-| `etcd#4679` | 持锁等待被等待方 | `Close()` 全程持 `c.mu` 等 watcher 退出，watcher 退出又要 `c.mu` |
+| `etcd#6937` | lock re-entry by the same goroutine | `bcast()` holds the write lock and then calls `size()`, which takes the read lock of the same RWMutex |
+| `etcd#5509` | lock-order inversion between two goroutines (ABBA) | `acquire()` goes `client→r`, `reconnect()` goes `r→client`, and the latter takes the write lock |
+| `etcd#4679` | holding a lock while waiting on the awaited party | `Close()` holds `c.mu` throughout while waiting for the watcher to exit, and the watcher needs `c.mu` to exit |
 
-三条都在论文的 41 条集合内（`Reproduced?=1`），因此可以直接进 **Table 8 的分子/分母**，不属于"集合外补充复现"。
+All three are inside the paper's set of 41 (`Reproduced?=1`), so they go straight into **Table 8's numerator/denominator**
+and are not "supplementary reproductions outside the set".
 
-## 2 被否掉的候选及原因
+## 2 Rejected Candidates and Why
 
-| 条目 | 否掉的原因 |
+| Item | Reason for rejection |
 |---|---|
-| `etcd#4474` | 走 `contrib/raftexample` 的重启路径，要单节点 Raft + WAL 重放，必须起集群 |
-| `etcd#4033` | 也是 raftexample，死锁依赖 raft 节点内部"写 Ready 阻塞"，用一个假 node 模拟就成了自证，保真度撑不住 |
-| `etcd#6278` / `#5199` / `#5349` | 都是 election/lock 的 key 与 lease 语义导致的死锁，必须跑真实 etcd KV + 会话过期，单机最小化会失真 |
-| `etcd#3060` / `#3593` / `#4876` / `#7816` / `#8183` | 全部是 non-blocking（数据竞态/原子性），需要 `-race`。本机 `-race` 运行时缺 DLL（`0xc0000139`），要先在虚拟机上确认 `go1.10.8 -race` 可用再做 |
+| `etcd#4474` | takes the `contrib/raftexample` restart path, requiring single-node Raft plus WAL replay — a cluster is mandatory |
+| `etcd#4033` | also raftexample; the deadlock depends on "writing Ready blocks" inside a raft node, so simulating it with a fake node is self-justifying and the fidelity does not hold up |
+| `etcd#6278` / `#5199` / `#5349` | all deadlocks arising from election/lock key and lease semantics; they need the real etcd KV plus session expiry, and a single-machine minimisation would distort them |
+| `etcd#3060` / `#3593` / `#4876` / `#7816` / `#8183` | all non-blocking (data race/atomicity) and need `-race`. The `-race` runtime is missing a DLL on this machine (`0xc0000139`), so `go1.10.8 -race` must first be confirmed usable on the VM |
 
-后三条 non-blocking 里，`etcd#8183`（compactor 的 `fakeRevGetter.rev` 无同步）和 `etcd#7816`（`ctx.String()` 读可变值）结构最小，是下一批的首选。
+Among the latter non-blocking three, `etcd#8183` (unsynchronised `fakeRevGetter.rev` in the compactor) and
+`etcd#7816` (`ctx.String()` reading a mutable value) are the most compact in structure and are the next batch's first
+choices.
 
-## 3 方法与保真
+## 3 Method and Fidelity
 
-沿用 11-14 `etcd-6873` 的做法：**最小可编译复现 + 真实源码取证**。
+Following the approach of 11-14's `etcd-6873`: **minimal compilable reproduction + evidence from real source**.
 
-- 每个 case 的 `results/real-source.txt` 是从本地 etcd 克隆（`output/6app/etcd`）里用 `git show <fix>^:<path>` 导出的**原生文件**，不是转述；
-- `buggy/main.go` 保留真实代码的方法名、加锁位置、调用顺序，只把 `clientv3`/`grpc`/metrics 依赖换成本地替身；
-- `fixed/main.go` 只改补丁里那几行，其余与 buggy 逐行一致，保证"唯一变量是修复本身"。
+- Each case's `results/real-source.txt` is the **native file** exported from the local etcd clone
+  (`output/6app/etcd`) with `git show <fix>^:<path>` — not a paraphrase;
+- `buggy/main.go` keeps the real code's method names, lock positions and call order, replacing only the
+  `clientv3`/`grpc`/metrics dependencies with local stand-ins;
+- `fixed/main.go` changes only those lines from the patch and is otherwise line-for-line identical to buggy, so
+  "the only variable is the fix itself".
 
-这与"自己写一个会死锁的小程序"有本质区别：判据是 `README` 第 2 节能指到上游具体行号，第 7 节能说清哪些依赖被替换、为什么替换不影响锁语义。
+This differs fundamentally from "writing a little program that deadlocks": the criterion is that README section 2 can
+point at specific upstream line numbers, and section 7 can state which dependencies were replaced and why the
+replacement does not affect lock semantics.
 
-## 4 环境
+## 4 Environment
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 主机 | `li@192.168.47.128`（与 11-13 同一台） |
-| 系统 | Ubuntu 18.04，Linux 4.15.0-213-generic，x86_64 |
-| Go | `/usr/local/go1.10.8`（2018 年工具链，死锁检测语义与论文一致） |
-| 运行方式 | 三个 case 打包上传到 `~/repro-1118`，逐个 `./run.sh`，日志回传 |
+| Host | `li@192.168.47.128` (the same machine as 11-13) |
+| System | Ubuntu 18.04, Linux 4.15.0-213-generic, x86_64 |
+| Go | `/usr/local/go1.10.8` (the 2018 toolchain, whose deadlock-detection semantics match the paper) |
+| How it ran | the three cases were uploaded as a bundle to `~/repro-1118`, each run via `./run.sh`, logs copied back |
 
-日志里的路径是虚拟机上的 `/home/li/repro-1118/...`，没有本机绝对路径。
+Paths inside the logs are on the VM (`/home/li/repro-1118/...`); no absolute host paths appear.
 
-## 5 结果
+## 5 Results
 
-| 条目 | buggy | fixed | 判定 |
+| Item | buggy | fixed | Verdict |
 |---|---|---|---|
-| `etcd#6937` | DEADLOCK（exit=2） | CLEAN（exit=0） | 成立 |
-| `etcd#5509` | DEADLOCK（exit=2） | CLEAN（500 轮全过） | 成立 |
-| `etcd#4679` | DEADLOCK（exit=2） | CLEAN（exit=0） | 成立 |
+| `etcd#6937` | DEADLOCK (exit=2) | CLEAN (exit=0) | holds |
+| `etcd#5509` | DEADLOCK (exit=2) | CLEAN (500 rounds all pass) | holds |
+| `etcd#4679` | DEADLOCK (exit=2) | CLEAN (exit=0) | holds |
 
-汇总见 `results/data/repro_summary_1118.csv`，逐条证据在各 case 的 `logs/`。
+The summary is `results/data/repro_summary_1118.csv`, and per-item evidence is in each case's `logs/`.
 
-## 6 剩余 10 条的建议顺序
+## 6 Suggested Order for the Remaining 10
 
-1. `etcd#8183`、`etcd#7816` —— non-blocking，结构最小，先把 `-race` 链路在虚拟机上打通；
-2. `etcd#3060`、`#4876`、`#3593` —— 其余 non-blocking，仍可用最小复现；
-3. `etcd#4474`、`#4033` —— 需要 raftexample，建议合并成一个 case（同一份 raft 依赖）；
-4. `etcd#6278`、`#5199`、`#5349` —— election/lock 语义类，成本最高，放最后或写进限制。
+1. `etcd#8183`, `etcd#7816` — non-blocking, smallest structure; get the `-race` path working on the VM first;
+2. `etcd#3060`, `#4876`, `#3593` — the remaining non-blocking ones, still feasible as minimal reproductions;
+3. `etcd#4474`, `#4033` — need raftexample; suggest merging them into one case (same raft dependency);
+4. `etcd#6278`, `#5199`, `#5349` — election/lock semantics, the most expensive; leave for last or write them into
+   the limitations.
 
-## 7 与 11-14 的关系
+## 7 Relation to 11-14
 
-- 本目录**不复制** `code/harness/`：`p4_case.sh`、`p4_probe.sh` 等在 11-14 里只有一份，本批的 `run.sh` 是各 case 自带的入口；
-- 本批的 3 条如果并回 11-14，落点是 `code/cases/blocking/etcd-{6937,5509,4679}/`，并在 `results/data/repro_summary.csv` 追加 3 行、把 blocking 从 13 条更新为 16 条；
-- 合并前需决定：是保留"按日期分批"（11-13、11-14、11-18 并列），还是只留一份最新的合集。
+- This directory **does not copy** `code/harness/`: `p4_case.sh`, `p4_probe.sh` and the rest exist only once, in 11-14;
+  this batch's `run.sh` is each case's own entry point;
+- if these 3 were merged back into 11-14, they would land in `code/cases/blocking/etcd-{6937,5509,4679}/`, with 3 rows
+  appended to `results/data/repro_summary.csv` and blocking updated from 13 to 16;
+- before merging, decide whether to keep "batched by date" (11-13, 11-14 and 11-18 side by side) or to keep only one
+  up-to-date collection.
