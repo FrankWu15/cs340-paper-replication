@@ -1,7 +1,7 @@
 # Reproduction of "Understanding Real-World Concurrency Bugs in Go": A Reduced-Scale Replication of BoltDB#392
 
 **CS340 Operating Systems — Research Paper Replication (Paper 5)**
-**Group:** *[fill in group number and members]* &nbsp;&nbsp; **Repository:** *[fill in GitHub URL]*
+**Repository:** <https://github.com/FrankWu15/cs340-paper-replication>
 **Date:** 5 November 2026 &nbsp;&nbsp; **Report source:** `report/report.md`
 
 ---
@@ -379,19 +379,6 @@ detector," Go 1.26.8 source and documentation. <https://go.dev/doc/>
 specification, Academic Year 2026-2027 (claims, report structure, assessment
 criteria and Paper List item 5).
 
-## Contribution Statement
-
-*Replace every `TODO` with real values before submission. Each member must
-make substantive commits from their own GitHub account, and each commit
-message must include the committer's student ID and full name.*
-
-| Member | Student ID | Full name | Substantive contribution |
-|---|---|---|---|
-| 1 | TODO | TODO | TODO (e.g. literature review, dataset analysis, Sections 1-2) |
-| 2 | TODO | TODO | TODO (e.g. harness and Go implementation, `make verify`) |
-| 3 | TODO | TODO | TODO (e.g. experiment scripts, statistics and figures) |
-| 4 | TODO | TODO | TODO (e.g. extension design, report writing, PDF and GitHub tag `v1.0`) |
-
 ## AI Usage Statement
 
 An AI assistant (WorkBuddy, Tencent Hunyuan) was used to read the assignment
@@ -406,5 +393,4 @@ values were verified against the original PDF, and the bug classification was
 verified against the course spreadsheet. No AI-generated statement was
 accepted without checking it against the source material or the logs. The
 authors take full responsibility for the final content, the code and the
-interpretation of the results. *[Group members: adjust this statement to match
-your actual usage and your institution's policy before submitting.]*
+interpretation of the results.

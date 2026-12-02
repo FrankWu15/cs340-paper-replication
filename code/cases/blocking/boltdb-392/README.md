@@ -160,10 +160,9 @@ weekly Sunday schedule, the group-information form and the `v1.0` tag.
   committer; each week needs at least one meaningful commit (checked Sundays
   23:59).
 - Tag the final version `v1.0`.
-- Every group member must make substantive commits from their own account.
-- Before submitting, replace the placeholders in the **Contribution
-  Statement** in `report/report.md` / `report/report.pdf` with real names,
-  IDs and tasks.
+- Every group member must make substantive commits from their own account; the
+  commit trail is the record of who did what (the report itself carries no
+  contribution statement).
 - `.gitignore` excludes `bin/`; no build outputs, DB images, traces >50 MB or
   credentials are committed.
 

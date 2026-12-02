@@ -18,7 +18,7 @@
 | A1 | Tag the final version `v1.0` | only `backup/before-rollback`, `pre-unify-2026-11-14` | ❌ | tag `v1.0` before the presentation (as the last step) |
 | A2 | At least one substantive commit per week | W43 3, W45 7, W46 10, W47 8; **W44 (10/26–11/01) 0** | ❌ one week short | cannot be made up (late work counts only for the next week); can only be explained in the report or by email |
 | A3 | Every commit message carries the student ID and full name | **9 of 28 missing** | ❌ | mandatory from now on; the 9 historical ones are not worth rewriting history for |
-| A4 | Every member commits substantively from their own account | Wu Decheng 13, Li Zhenwei 6, Xu Ruxuan 6, Zhu Yiming 3 | 🟡 | Zhu Yiming has only 3 and W46 is blank, so the contribution statement in the report must match |
+| A4 | Every member commits substantively from their own account | Wu Decheng 13, Li Zhenwei 6, Xu Ruxuan 6, Zhu Yiming 3 | 🟡 | Zhu Yiming has only 3 and W46 is blank; the commit trail is the only record of who did what |
 | A5 | Runnable on a clean machine from the README alone | purpose, run commands, verdict vocabulary, known limitations | 🟡 | missing dependency installation from scratch, **expected output**, **runtime** |
 | A6 | Version pinning (Dockerfile / image / setup script) | `00_setup_repos.sh` + `00_pin_exact.sh` + `p4_deps.sh` (`GOROOT=/usr/local/go1.10.8` hard-wired); `repo.lock.tsv` records the 6 commits | 🟡 | no Dockerfile; installation of Go 1.6.4 / 1.8.7 / 1.18 / 1.26 not scripted |
 | A7 | No hard-coded paths | one place only, `code/cases/blocking/grpc-1424/notes/env.md` | 🟡 | replace with a `<REPO>` placeholder |

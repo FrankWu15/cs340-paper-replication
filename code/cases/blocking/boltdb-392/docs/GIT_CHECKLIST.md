@@ -60,7 +60,7 @@ form: <https://v.wjx.cn/vm/rZCQLSE.aspx>.
 |---|---|
 | before 9 Nov | initial harness + experiment + report (this commit) |
 | before 16 Nov | extension experiment / extra repetition runs / new figure |
-| before 23 Nov | critical analysis update, Contribution Statement filled in |
+| before 23 Nov | critical analysis update, per-member commit trail in place |
 | before 30 Nov | final review, README polish, `v1.0` tag |
 
 ## 5. Final tag
