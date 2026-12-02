@@ -1,4 +1,4 @@
-############ grpc-1850 buggy 侧  loop50  fix=484b3ebb4ab56d3decc8240d599718bdbefcf7eb^1 (+官方测试补丁)  env=tcp-clear  per-iter -timeout=40s
+############ grpc-1850 buggy side  loop50  fix=484b3ebb4ab56d3decc8240d599718bdbefcf7eb^1 (+ official test patch)  env=tcp-clear  per-iter -timeout=40s
   iter1  PASS
   iter2  PASS
   iter3  PASS

@@ -1,4 +1,4 @@
-############ grpc-1850 fixed 侧  loop50  fix=484b3ebb4ab56d3decc8240d599718bdbefcf7eb  env=tcp-clear  per-iter -timeout=40s
+############ grpc-1850 fixed side  loop50  fix=484b3ebb4ab56d3decc8240d599718bdbefcf7eb  env=tcp-clear  per-iter -timeout=40s
   iter1  PASS
   iter2  PASS
   iter3  PASS

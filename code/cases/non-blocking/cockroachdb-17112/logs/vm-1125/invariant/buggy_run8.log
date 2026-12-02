@@ -1,2 +1,2 @@
 VERDICT: BUG
-checkpoint 快照与决策时刻不一致 100 次（决策 4009160 个文件，拷贝到更多）
+checkpoint snapshot disagreed with the decision point 100 times (decided on 4009160 files, copied more than that)

@@ -1,5 +1,5 @@
 ############ grpc  fix=5a547ed72c09faf4050739d54caea1d51f4d276d  pkg=test  test=TestServerGracefulStopIdempotent$  iters=3  timeout=30s
-  [buggy] 测试补丁已应用
+  [buggy] test patch applied
   [buggy] iter1: TIMEOUT
   [buggy] iter2: TIMEOUT
   [buggy] iter3: TIMEOUT

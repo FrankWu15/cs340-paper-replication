@@ -1,12 +1,12 @@
 ################################################################
-# 两版本源码差异（buggy 39c8c386  vs  fixed 4e56696c）
+# source diff between the two versions (buggy 39c8c386  vs  fixed 4e56696c)
 ################################################################
 
---- 差异文件清单 ---
+--- files that differ ---
 Files /home/xlm/grpccases/leak/buggy/gopath/src/google.golang.org/grpc/clientconn.go and /home/xlm/grpccases/leak/fixed/gopath/src/google.golang.org/grpc/clientconn.go differ
 Files /home/xlm/grpccases/leak/buggy/gopath/src/google.golang.org/grpc/clientconn_test.go and /home/xlm/grpccases/leak/fixed/gopath/src/google.golang.org/grpc/clientconn_test.go differ
 
---- clientconn.go 差异 ---
+--- clientconn.go diff ---
 --- /home/xlm/grpccases/leak/buggy/gopath/src/google.golang.org/grpc/clientconn.go	2017-08-05 04:14:02.000000000 +0800
 +++ /home/xlm/grpccases/leak/fixed/gopath/src/google.golang.org/grpc/clientconn.go	2017-08-05 04:40:50.000000000 +0800
 @@ -611,6 +611,15 @@
@@ -26,7 +26,7 @@ Files /home/xlm/grpccases/leak/buggy/gopath/src/google.golang.org/grpc/clientcon
  		var (
  			add []Address   // Addresses need to setup connections.
 
---- clientconn_test.go 差异 ---
+--- clientconn_test.go diff ---
 --- /home/xlm/grpccases/leak/buggy/gopath/src/google.golang.org/grpc/clientconn_test.go	2017-08-05 04:14:02.000000000 +0800
 +++ /home/xlm/grpccases/leak/fixed/gopath/src/google.golang.org/grpc/clientconn_test.go	2017-08-05 04:40:50.000000000 +0800
 @@ -374,3 +374,19 @@

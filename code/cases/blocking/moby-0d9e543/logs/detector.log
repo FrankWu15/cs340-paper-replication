@@ -13,4 +13,4 @@ internal/sync.(*Mutex).Lock(...)
 sync.(*Mutex).Lock(...)
 	C:/Program Files (x86)/Go/src/sync/mutex.go:46
 main.main()
-	C:/Users/Li/Desktop/新建文件夹 (2)/code/cases/blocking/moby-0d9e543/detector/runtime_deadlock.go:17 +0x10e
+	C:/Users/Li/Desktop/New folder (2)/code/cases/blocking/moby-0d9e543/detector/runtime_deadlock.go:17 +0x10e

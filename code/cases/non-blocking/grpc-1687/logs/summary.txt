@@ -1,5 +1,5 @@
 ############ grpc  fix=c6b46087ab923e9f453ec433f99174cdd45b9b89  pkg=transport  test=TestHandlerTransport_HandleStreams_WriteStatusWrite$  iters=3  timeout=60s
-  [buggy] 测试补丁已应用
+  [buggy] test patch applied
   [buggy] iter1: FAIL
   [buggy] iter2: FAIL
   [buggy] iter3: FAIL

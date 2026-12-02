@@ -1,3 +1,3 @@
 trials=200 missed_close_stdin=111
 VERDICT: BUG
-111/200 次未发送 close stdin：select 选中 ctx.Done，ready 分支被丢弃
+111/200 missed close stdin: select took ctx.Done and the ready branch was dropped

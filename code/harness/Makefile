@@ -1,7 +1,7 @@
 # Replication of "Understanding Real-World Concurrency Bugs in Go" (ASPLOS'19)
 #
-# 所有目标都委托给 run.sh，保证 Windows（无 make）与 Linux 行为一致。
-# Linux / macOS / CI 用 make；Windows 上直接 ./run.sh <target>。
+# Every target is delegated to run.sh so that behaviour is identical with and without make.
+# On Linux / macOS / CI use make; on Windows call ./run.sh <target> directly.
 
 SHELL := /usr/bin/env bash
 RUN   := bash run.sh
@@ -9,44 +9,44 @@ RUN   := bash run.sh
 .DEFAULT_GOAL := help
 .PHONY: help setup-repos check-pins parse env-report goast mine static compare static-all feasibility audit test clean
 
-help:            ## 显示所有目标
+help:            ## show all targets
 	@$(RUN) help
 
-setup-repos:     ## 克隆 6 个上游仓库并精确对齐论文的 commit
+setup-repos:     ## clone the 6 upstream repositories and pin them to the paper's commits
 	@$(RUN) setup-repos
 
-check-pins:      ## 校验仓库停留在 repo.lock.tsv 记录的 commit
+check-pins:      ## verify the repos sit on the commits recorded in repo.lock.tsv
 	@$(RUN) check-pins
 
-parse:           ## artifact -> repro/data/*.csv
+parse:           ## artifact -> data/*.csv
 	@$(RUN) parse
 
-env-report:      ## 环境与快照汇总 -> repro/out/p0_env_report.md
+env-report:      ## environment and snapshot summary -> results/out/p0_env_report.md
 	@$(RUN) env-report
 
-goast:           ## 编译 Go AST 统计器到 $(BIN_DIR)
+goast:           ## build the Go AST counter into $(BIN_DIR)
 	@$(RUN) goast
 
-mine:            ## P1 关键词挖掘（6 个仓库）
+mine:            ## P1 keyword mining (6 repositories)
 	@$(RUN) mine
 
-static:          ## P2 静态原语统计（6 个仓库）
+static:          ## P2 static primitive counting (6 repositories)
 	@$(RUN) static
 
-compare:         ## P2 与论文 Table 2/4 逐格对照
+compare:         ## P2 cell-by-cell comparison against the paper's Table 2/4
 	@$(RUN) compare
 
 static-all: static compare ## static + compare
 
-feasibility:     ## P4 前置：41 个目标 bug 可行性表
+feasibility:     ## P4 prerequisite: feasibility table for the 41 target bugs
 	@$(RUN) feasibility
 
-audit:           ## bug 表一致性审计
+audit:           ## bug table consistency audit
 	@$(RUN) audit
 
-test: check-pins parse ## 冒烟测试：commit 对齐 + artifact 解析
-	@echo "[ok] 冒烟测试通过"
+test: check-pins parse ## smoke test: commit pins + artifact parsing
+	@echo "[ok] smoke test passed"
 
-clean:           ## 清理生成的报告与中间结果（保留 data/ 与 logs/）
-	@rm -f repro/out/*.json repro/out/commits_*.csv
-	@echo "[ok] 已清理 repro/out 下的中间结果"
+clean:           ## remove generated reports and intermediate results (keeps data/ and logs/)
+	@rm -f results/out/*.json results/out/commits_*.csv
+	@echo "[ok] intermediate results under results/out removed"

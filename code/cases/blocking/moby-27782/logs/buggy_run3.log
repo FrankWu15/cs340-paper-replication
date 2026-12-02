@@ -1,2 +1,2 @@
 VERDICT: DEADLOCK
-followLogs 卡在 Msg <- msg：消费者已断开，无缓冲通道无人接收
+followLogs stuck at Msg <- msg: the consumer has gone away and nobody receives on the unbuffered channel

@@ -116,6 +116,6 @@ docx_src/
 ### The tracked evidence is code/cases/non-blocking/<case>/logs/vm-1125/.
 /add/
 
-### 运行产物（run.sh / Makefile 默认写这里，可重建）
+### Run outputs (where run.sh / Makefile write by default; rebuildable)
 results/out/
 bin/

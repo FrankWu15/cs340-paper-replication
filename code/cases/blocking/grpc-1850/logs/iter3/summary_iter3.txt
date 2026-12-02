@@ -1,5 +1,5 @@
 ############ grpc  fix=484b3ebb4ab56d3decc8240d599718bdbefcf7eb  pkg=test  test=TestClientDoesntDeadlockWhileWritingErrornousLargeMessages$  env=tcp-clear  iters=3  timeout=60s
-  [buggy] 测试补丁已应用
+  [buggy] test patch applied
   [buggy] iter1: PASS
   [buggy] iter2: PASS
   [buggy] iter3: PASS

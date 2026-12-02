@@ -1,2 +1,2 @@
 VERDICT: DEADLOCK
-Containers() 3s 未返回，卡在 lock 与 GetExitCode 的嵌套加锁
+Containers() did not return within 3s, stuck in the nested locking of lock and GetExitCode

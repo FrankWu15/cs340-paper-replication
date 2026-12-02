@@ -7,9 +7,9 @@ Date:   Thu May 21 09:02:35 2015 -0600
 
     Wait for pending transactions on close
 
-说明：上游这次修复是一个 merge commit，go-concurrency-bugs 数据集里的 .txt 只记录了
-merge 信息。真正的代码改动在分支提交 e929eba（"Wait for pending tx on close."）里，
-内容附在下面。
+Note: the upstream fix is a merge commit; the .txt in the go-concurrency-bugs dataset only records
+the merge message. The actual code change is in branch commit e929eba ("Wait for pending tx on close."),
+reproduced below.
 
 commit e929eba364732aa3a7eb76e2c9c38b7d23b8a980
 Author: Ben Johnson <benbjohnson@yahoo.com>

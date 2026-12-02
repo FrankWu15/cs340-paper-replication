@@ -1,10 +1,11 @@
-# CS340 研究论文复现 —— 仓库根入口
+# CS340 paper replication -- repository root entry point
 # Replication of "Understanding Real-World Concurrency Bugs in Go" (ASPLOS'19)
 #
-# 所有分析/部署目标都委托给 code/harness/run.sh（修正版），保证与直接调脚本一致；
-# 这里不重复实现路径解析，只做薄封装 + case 分发。
+# Every analysis/deployment target is delegated to code/harness/run.sh (the corrected version), so that running
+# through make and calling the script directly behave identically; path resolution is not re-implemented here,
+# this file is only a thin wrapper plus case dispatch.
 #
-# 路径全部可覆盖，不写死绝对路径：
+# All paths can be overridden, no absolute paths are hard-wired:
 #   make setup REPO_ROOT=/data/6app PYTHON=python3.11 GO_MODERN=/usr/local/go/bin/go
 
 SHELL  := /usr/bin/env bash
@@ -15,85 +16,85 @@ PYTHON ?=
 .PHONY: help setup setup-repos check-pins parse env-report goast mine static \
         compare static-all feasibility audit test doctor cases case extension clean
 
-help:  ## 显示所有目标
+help:  ## show all targets
 	@echo "CS340 replication — targets:"
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m%s\n", $$1, $$2}'
 	@echo ""
-	@echo "示例: make setup && make check-pins"
-	@echo "      make case CASE=blocking/grpc-793"
-	@echo "      make cases            # 列出 33 个 case"
+	@echo "examples: make setup && make check-pins"
+	@echo "          make case CASE=blocking/grpc-793"
+	@echo "          make cases            # list the 33 case directories"
 
-## ---------------------------------------------------------------- 环境与数据
+## ---------------------------------------------------------------- environment and data
 
-setup: setup-repos check-pins  ## 一键部署：拉 6 个上游仓 + 校验 commit 对齐
+setup: setup-repos check-pins  ## one-shot deployment: fetch the 6 upstream repos + verify commit pins
 
-setup-repos:  ## 克隆 6 个上游仓库并精确对齐论文 commit（约 430MB）
+setup-repos:  ## clone the 6 upstream repositories and pin them to the paper's commits (about 430MB)
 	$(RUN) setup-repos
 
-check-pins:  ## 校验 6 仓是否停在 data/repo.lock.tsv 记录的 commit
+check-pins:  ## verify the 6 repos sit on the commits recorded in data/repo.lock.tsv
 	$(RUN) check-pins
 
-parse:  ## 官方 artifact -> data/bug_table_*.csv、bugs_master.csv
+parse:  ## official artifact -> data/bug_table_*.csv, bugs_master.csv
 	$(RUN) parse
 
-env-report:  ## 环境快照 -> results/out/p0_env_report.md
+env-report:  ## environment snapshot -> results/out/p0_env_report.md
 	$(RUN) env-report
 
-goast:  ## 编译 Go AST 统计器 -> bin/goast
+goast:  ## build the Go AST counter -> bin/goast
 	$(RUN) goast
 
-test:  ## 冒烟测试：commit 对齐 + artifact 解析
+test:  ## smoke test: commit pins + artifact parsing
 	$(RUN) test
 
-doctor:  ## 打印各分析脚本 --help，核对 CLI 参数
+doctor:  ## print each analysis script's --help and verify its CLI flags
 	$(RUN) doctor
 
-## ---------------------------------------------------------------- 分析流水线
+## ---------------------------------------------------------------- analysis pipeline
 
-mine:  ## P1 关键词挖掘（6 个仓库）
+mine:  ## P1 keyword mining (6 repositories)
 	$(RUN) mine
 
-static:  ## P2 静态原语统计（需先 make goast）
+static:  ## P2 static primitive counting (needs make goast first)
 	$(RUN) static
 
-compare:  ## P2 与论文 Table 2 / Table 4 逐格对照
+compare:  ## P2 cell-by-cell comparison against the paper's Table 2 / Table 4
 	$(RUN) compare
 
 static-all:  ## static + compare
 	$(RUN) static-all
 
-feasibility:  ## P4 前置：41 条目标 bug 可行性表
+feasibility:  ## P4 prerequisite: feasibility table for the 41 target bugs
 	$(RUN) feasibility
 
-audit:  ## bug 表一致性审计（41 vs 44 口径、空白来源）
+audit:  ## bug table consistency audit (41 vs 44 accounting, blank provenance)
 	$(RUN) audit
 
-## ---------------------------------------------------------------- 单条复现
+## ---------------------------------------------------------------- single reproduction
 
-cases:  ## 列出全部 33 个 case 目录
-	@echo "blocking (22 目录 / 24 条):"
+cases:  ## list all 33 case directories
+	@echo "blocking (22 directories / 24 items):"
 	@for d in code/cases/blocking/*/; do echo "  blocking/$$(basename $$d)"; done
-	@echo "non-blocking (11 目录 / 11 条):"
+	@echo "non-blocking (11 directories / 11 items):"
 	@for d in code/cases/non-blocking/*/; do echo "  non-blocking/$$(basename $$d)"; done
 
-case:  ## 跑单条 case：make case CASE=blocking/grpc-793
-	@test -n "$(CASE)" || { echo "[x] 用法: make case CASE=blocking/grpc-793"; exit 1; }
+case:  ## run a single case: make case CASE=blocking/grpc-793
+	@test -n "$(CASE)" || { echo "[x] usage: make case CASE=blocking/grpc-793"; exit 1; }
 	@d=code/cases/$(CASE); \
 	if [ -f "$$d/run.sh" ]; then \
 	  echo "[i] $$d/run.sh"; cd "$$d" && RUNS=$${RUNS:-3} bash run.sh; \
 	elif [ -f "$$d/run_real.sh" ]; then \
-	  echo "[i] $$d/run_real.sh（需连虚拟机）"; cd "$$d" && bash run_real.sh; \
+	  echo "[i] $$d/run_real.sh (needs the VM)"; cd "$$d" && bash run_real.sh; \
 	elif [ -f "$$d/scripts/run_experiments.sh" ]; then \
 	  echo "[i] $$d/scripts/run_experiments.sh"; cd "$$d" && bash scripts/run_experiments.sh; \
 	else \
-	  echo "[x] $$d 下没有 run.sh / run_real.sh / scripts/run_experiments.sh"; exit 1; \
+	  echo "[x] $$d has no run.sh / run_real.sh / scripts/run_experiments.sh"; exit 1; \
 	fi
 
-extension:  ## 扩展实验：GOMAXPROCS 扫描（5 个 bug、980 次运行）
+extension:  ## extension experiment: GOMAXPROCS sweep (5 bugs, 980 runs)
 	@for f in code/extension/*; do echo "  $$f"; done
-	@echo "[i] 参数与结论见 code/extension/README.md"
+	@echo "[i] parameters and conclusions: code/extension/README.md"
 
-clean:  ## 清理中间结果（保留 data/、各 case 的 logs/ 与 results/）
+clean:  ## remove intermediate results (keeps data/ and each case's logs/ and results/)
 	rm -rf results/out
-	@echo "[ok] 已清理 results/out"
+	@echo "[ok] results/out cleaned"

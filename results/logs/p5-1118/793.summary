@@ -1,6 +1,6 @@
 test_patch=applied
 build_rc=0
-run_rc=124   (124=被外部杀掉/静默挂起, 2=信号退出)
+run_rc=124   (124=killed externally / silent hang, 2=signal exit)
 deadlock_msg=0
 goroutines=4
 runs=1

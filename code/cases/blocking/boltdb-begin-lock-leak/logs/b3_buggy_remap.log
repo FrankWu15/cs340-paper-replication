@@ -1,12 +1,12 @@
-=== [b3/buggy] 编译 ===
-编译成功
+=== [b3/buggy] build ===
+build succeeded
 
-=== [b3/buggy] 运行 ===
-[1] Open 成功: /tmp/bolt-b3.db
-[2] 建 bucket 成功
-  已运行  2s  写入 246 次
-  已运行  4s  写入 470 次
-  已运行  6s  写入 661 次
-  已运行  8s  写入 837 次
-结论: 未卡死
-退出码: 0
+=== [b3/buggy] run ===
+[1] Open succeeded: /tmp/bolt-b3.db
+[2] bucket created
+  ran for  2s  wrote 246 times
+  ran for  4s  wrote 470 times
+  ran for  6s  wrote 661 times
+  ran for  8s  wrote 837 times
+verdict: no hang
+exit code: 0

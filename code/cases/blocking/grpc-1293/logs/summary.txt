@@ -1,5 +1,5 @@
 ############ grpc  fix=7df48bee8829276b13ef52bff4e1c47b9d55cd7d  pkg=transport  test=TestInflightStreamClosing$  iters=3  timeout=60s
-  [buggy] 测试补丁已应用
+  [buggy] test patch applied
   [buggy] iter1: FAIL
   [buggy] iter2: FAIL
   [buggy] iter3: FAIL

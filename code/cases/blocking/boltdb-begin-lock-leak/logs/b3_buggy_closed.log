@@ -1,12 +1,12 @@
-=== [b3/buggy] 编译 ===
-编译成功
+=== [b3/buggy] build ===
+build succeeded
 
-=== [b3/buggy] 运行 ===
-[1] Open 成功: /tmp/bolt-b3.db
-[2] 建 bucket 成功
-[3] Close 完成
-[4] 第 1 次 Begin(false) 返回: database not open  <-- 期望 ErrDatabaseNotOpen
-[5] 第 2 次 Begin(false)，buggy 版本会卡死在这里 ...
+=== [b3/buggy] run ===
+[1] Open succeeded: /tmp/bolt-b3.db
+[2] bucket created
+[3] Close finished
+[4] first Begin(false) returned: database not open  <-- expected ErrDatabaseNotOpen
+[5] second Begin(false); the buggy build hangs here ...
 fatal error: all goroutines are asleep - deadlock!
 
 goroutine 1 [semacquire]:
@@ -22,4 +22,4 @@ main.runClosed(0xc82008e000)
 	/home/xlm/boltcases/b3/buggy/gopath/src/repro/main.go:74 +0x349
 main.main()
 	/home/xlm/boltcases/b3/buggy/gopath/src/repro/main.go:55 +0x3b6
-退出码: 0
+exit code: 0

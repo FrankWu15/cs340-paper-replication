@@ -1,5 +1,5 @@
 ############ grpc  fix=4e56696c6c5a8cd7b711a1eb8936463559361da5  pkg=.  test=TestClientLBWatcherWithClosedBalancer$  iters=3  timeout=60s
-  [buggy] 测试补丁已应用
+  [buggy] test patch applied
   [buggy] iter1: FAIL
   [buggy] iter2: FAIL
   [buggy] iter3: FAIL
