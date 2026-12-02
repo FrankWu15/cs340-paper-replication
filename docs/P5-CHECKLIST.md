@@ -110,14 +110,14 @@
 
 | # | case | 竞争形态 | kind | Go | 触发命令 | 实测（2026-11-18） |
 |---|---|---|---|---|---|---|
-| 14 | `boltdb-341` | Close 不等写事务 → use-after-unmap | real-repo | 1.6.4 | `go run -race code/main.go` | ⬜ 未跑（需独立 GOPATH 快照） |
+| 14 | `boltdb-341` | Close 不等写事务 → use-after-unmap | real-repo | 1.10.8 | 三探针（A 原样 / B 并发 Put / C Close 后 Commit）`go build -race` | ❌ **0/9 检出**（3 探针 × 3 轮）：`munmap` 后的访问不在 TSan 定义域；C 探针 buggy 侧 3/3 SIGSEGV（`bucket.go:692`）。见 `code/cases/non-blocking/boltdb-341/logs/vm-1128/` |
 | 15 | `boltdb-7fb06fee` | 读事务共享 `db.meta` 指针 | real-repo | 1.10.8 | `go test -race -run=TestParallelTransactions$ -count=20` | ❌ **0/20 检出**：目标竞争（`db.meta`）一次都没报；偶发 `testing.(*common).FailNow` 假阳性 |
 | 16 | `etcd-4997` | index 一致性 | minimal | 1.27.3 | `GORACE=halt_on_error=1 ./bin_buggy` | ✅ **100/100**，first_hit=1；竞争点 `ConsistentIndex` ↔ `setConsistentIndex`；fixed 0/20 |
 | 17 | `grpc-1667` | map 并发读写（`mapassign_fast64`） | real-repo | 1.10.8 | `p4_probe.sh ... 10 30 race` | ✅ **10/10**，first_hit=1；fixed 10/10 PASS |
 | 18 | `grpc-1687` | `send on closed channel` | real-repo | 1.10.8 | `go test -race -run=...WriteStatusWrite$` | ❌ **0/3**：3 次全 panic，DATA RACE 报告 0 次（order violation 不在定义域） |
 | 19 | `kubernetes-9926` | capabilities 字段 | minimal | 1.27.3 | `GORACE=halt_on_error=1 ./bin_buggy` | ✅ **100/100**，first_hit=1；竞争点 `Get` ↔ `SetForTests` |
 
-**实测 3/6**（real-repo 1/3 已完成部分，minimal 2/2）。两个未检出各有一个明确机理，不是"工具坏了"：`7fb06fee` 的目标竞争在 20 轮里从未被 TSan 观察到（同时出现测试框架假阳性，说明插桩是生效的）；`grpc-1687` 是 channel 关闭后再发送，属 order violation，TSan 只看 happens-before 数据访问。
+**本表 6 条实测 3/6**（real-repo 1/3、minimal 2/2）；**加上 11-25 补跑的 3 条 minimal（2 检出、1 不报）= 全局 `-race` 9 条实测、5 条检出（5/9）**，其中上游源码 4 条只检出 1 条（**1/4**）。real 与 minimal 都算进主数字，跨研究比较只看上游子集。两个未检出各有一个明确机理，不是"工具坏了"：`7fb06fee` 的目标竞争在 20 轮里从未被 TSan 观察到（同时出现测试框架假阳性，说明插桩是生效的）；`grpc-1687` 是 channel 关闭后再发送，属 order violation，TSan 只看 happens-before 数据访问；`boltdb-341` 是 Close 的 `munmap` 与事务 Commit 的生命周期冲突，进程先崩，TSan 既不在定义域也来不及报告。
 
 这个方向和论文的 `lib 0/2`、`chan 0/1` 完全一致。
 

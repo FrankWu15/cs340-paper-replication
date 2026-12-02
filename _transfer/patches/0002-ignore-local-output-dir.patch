@@ -1,0 +1,56 @@
+From 4ec5ad6485ccdbc003db646b8486793574b5ad11 Mon Sep 17 00:00:00 2001
+From: Li Zhenwei <2227911732@qq.com>
+Date: Wed, 2 Dec 2026 13:39:04 +0800
+Subject: [PATCH 2/4] =?UTF-8?q?1240012318=20=E6=9D=8E=E6=8C=AF=E7=82=9C:?=
+ =?UTF-8?q?=20=E5=BF=BD=E7=95=A5=E6=9C=AC=E5=9C=B0=E6=9A=82=E5=AD=98?=
+ =?UTF-8?q?=E7=9B=AE=E5=BD=95=20output/=EF=BC=88=E4=B8=AD=E9=97=B4?=
+ =?UTF-8?q?=E4=BA=A7=E7=89=A9=EF=BC=8C=E5=8F=AF=E9=87=8D=E5=BB=BA=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .gitignore                 |  3 +++
+ docs/REPRODUCTION-TABLE.md | 12 ++++++++----
+ 2 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/.gitignore b/.gitignore
+index 6461bcf..92742a9 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -119,3 +119,6 @@ docx_src/
+ ### 运行产物（run.sh / Makefile 默认写这里，可重建）
+ results/out/
+ bin/
++
++### 本地暂存目录（根下 output/ 里的中间产物与临时导出，可重建）
++/output/
+diff --git a/docs/REPRODUCTION-TABLE.md b/docs/REPRODUCTION-TABLE.md
+index 2ddf46e..2a954e3 100644
+--- a/docs/REPRODUCTION-TABLE.md
++++ b/docs/REPRODUCTION-TABLE.md
+@@ -123,13 +123,17 @@ minimal 证明的是「这段调用序列会死锁／会读到脏状态」，不
+ 这条边界直接影响下面两张表，别混算。
+ 
+ **两张检测器表的分母没跟着涨。** 新增的 4 条 blocking 是驱动侧**外部超时**判的死锁，
+-日志里没有 `all goroutines are asleep`，所以 Table 8 仍是「已测 11、检出 6」；
+-新增的 3 条 non-blocking 没跑 `-race`（产物 `0xC0000139`），Table 12 仍是「已测 6」。
++日志里没有 `all goroutines are asleep`，所以 Table 8 仍是「已测 11、检出 6」。
++新增的 3 条 non-blocking 已于 2026-11-25 在 Linux 虚拟机上补跑 `-race`（本机产物仍是 `0xC0000139`）：
++`kubernetes-36377` 与 `cockroachdb-17112` **各 100/100、首轮命中**，`moby-28682` **0/100**（它不是数据竞争）。
++这三条是 minimal，**单列、不进上游口径**，所以 Table 12 写作「已测 8 条 + 1 条单列，检出 5」，不再是「已测 6」。
++依据见 [`BATCH-11-25.md`](BATCH-11-25.md)。
+ 
+ ---
+ 
+ ## 6. 演示时可以直接用的话
+ 
+ > 我们把论文 41 条目标复现了 24 条，占 59%。blocking 类做到 81%，non-blocking 只有 35%——
+-> 差距不是没做，是竞争类 bug 对工具链版本很敏感，`-race` 在我们机器上跑不起来，
+-> 只能用可观测不变量替代。剩下 17 条里有 3 条是试过但没复现的，负面结果也留在仓库里。
++> 差距不是没做，是竞争类 bug 对工具链版本很敏感：`-race` 在 Windows 上起不来（缺 race 运行时 DLL），
++> 换到 Linux 虚拟机才把最后 3 条补上，其中 2 条 100% 可检出、1 条本就不是数据竞争。
++> 剩下 17 条里有 3 条是试过但没复现的，负面结果也留在仓库里。
+-- 
+2.54.0.windows.1
+

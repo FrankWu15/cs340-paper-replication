@@ -1,0 +1,85 @@
+From 4b4af687cf0cc9b8f54f675a4748ce9c0b749751 Mon Sep 17 00:00:00 2001
+From: Li Zhenwei <2227911732@qq.com>
+Date: Wed, 2 Dec 2026 13:39:04 +0800
+Subject: [PATCH 3/4] =?UTF-8?q?1240012318=20=E6=9D=8E=E6=8C=AF=E7=82=9C:?=
+ =?UTF-8?q?=20=E6=8A=8A=20-race=20=E5=8F=A3=E5=BE=84=E5=9C=A8=20README=20?=
+ =?UTF-8?q?=E4=B8=8E=20REPRODUCTION-TABLE=20=E4=B9=9F=E7=BB=9F=E4=B8=80?=
+ =?UTF-8?q?=E5=88=B0=205/9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Table 12 现为已测 9 条、检出 5，可比的上游子集 4 条、检出 1（1/4）。
+改三处：README 2.2 的 Table 12 行（原 3/6）、README 九（原「Table 12 只有 6」）、
+REPRODUCTION-TABLE 5（原「已测 8 + 1 单列」，并补 boltdb#341 的 0/9 与依据链接）。
+---
+ README.md                  | 21 +++++++++++----------
+ docs/REPRODUCTION-TABLE.md |  6 ++++--
+ 2 files changed, 15 insertions(+), 12 deletions(-)
+
+diff --git a/README.md b/README.md
+index 0ee9842..a1b7483 100644
+--- a/README.md
++++ b/README.md
+@@ -115,7 +115,7 @@ grpc#1546、k8s#9926、docker `0d9e543`、Moby#16309）。集合外的**不计
+ | 论文实验 | 论文 | 本文 | 差距性质 |
+ |---|---|---|---|
+ | Table 8 · 内置死锁检测器 | 21 个 blocking 中检出 **2** | 已测 11 条、检出 **6**；但能同口径比较的 real-repo 只有 6 条、检出 **1** | **分母不可比**：6 条检出里 5 条来自最小复现体 |
+-| Table 12 · `-race` 检出率 | 20 个 non-blocking 中检出 **10** | 已测 6 条，检出 **3** | 分母 6 vs 20；且 3 条新案没跑 `-race` |
++| Table 12 · `-race` 检出率 | 20 个 non-blocking 中检出 **10** | 已测 9 条，检出 **5**；能同口径比较的上游子集只有 4 条、检出 **1** | 分母 9（可比 4）vs 20；9 条里 5 条是 minimal |
+ | Fig 4 · bug 生命周期 | 171 条，全 6 应用 | 63 条，3/6 应用 | 规模缩小，形状对得上 |
+ | Table 3 · 动态创建点 | 并发 1000 → 201,460 线程（比值 201.46） | 1000 并发 → 1019 goroutine，÷201.46 = **5.06**（C 线程池 5 线程） | **比值列复现**；存活时间列口径不可对齐 |
+ 
+@@ -305,14 +305,14 @@ make case CASE=blocking/grpc-793        # 跑单条
+ make goast && make static && make compare   # P2 静态统计与 Table 2/4 对照
+ ```
+ 
+-> ⚠️ 旧版 `code/harness/run.sh` 仍按旧布局写：它 `source repro/scripts/_paths.sh`、调用
+-> `repro/scripts/*.py`，而 `repro/` 已被 `.gitignore` 屏蔽、脚本实际位于 `code/analysis/` 与
+-> `code/harness/`。**新克隆的仓库直接执行 `bash code/harness/run.sh help` 会失败**——这是
+-> 统一布局时漏改的地方，修法见仓库根 `run.sh`（修正版，直接覆盖同名文件）与根 `Makefile`。
+-> 相关脚本还有两处旧路径需要同步改：`code/analysis/check_pins.py` 的锁文件应指向
+-> `data/repo.lock.tsv`（当前写死为仓库根的 `repo.lock.tsv`，新克隆里不存在）；
+-> `07_audit_bug_table.py` 的 `--data-dir/--report` 默认值仍是 `repro/data`、`repro/out`。
+-> 具体改法见 `run.sh` 文件末尾的补丁清单。
++> ✅ **统一布局遗留的旧路径已在 commit `318947c` 修完**，新克隆不需要再打补丁：
++> `code/harness/run.sh` 不再 `source repro/scripts/_paths.sh`、不再调 `repro/scripts/*.py`，
++> 所有路径以仓库根为锚，可用环境变量或 `*.local.env` 覆盖；`check_pins.py` 改读
++> `data/repo.lock.tsv`（缺失时才回落到根级锁文件）；`07_audit_bug_table.py` 的默认目录
++> 改为 `data/` 与 `results/out/`。根 `Makefile` 是等价入口，`make help` 可列出全部 target。
++>
++> 若你手上是 2026-12-02 之前的旧 clone：`git pull` 后再跑。`make goast` 报
++> `cannot find main module` 属同一原因（缺 `code/tools/goast/go.mod`），拉新的即可。
+ 
+ ---
+ 
+@@ -583,7 +583,8 @@ bash run.sh 1 10                                          # grpc 类：1 轮 ×
+ - **41 条里还剩 17 条**：etcd 7、docker 3、grpc 3、kubernetes 2、cockroachdb 1、boltdb 1。
+   其中 3 条（etcd#3593 / #8183 / #3060）是**试过没复现**，负面结果留在
+   `results/attempts-11-21/`，按口径不计入分子。
+-- **Table 8 的 real-repo 分母只有 6**，Table 12 只有 6；两张表都不能拿 minimal 的结果去凑。
++- **Table 8 的 real-repo 分母只有 6**（Table 12 的上游子集只有 4）；两张表都不能拿 minimal
++  的结果去凑——`-race` 合计已测 9 条、检出 5，但 9 条里 5 条是 minimal，跨研究只比上游那一行。
+ - **Table 3 存活时间列口径不可对齐**，只报了比值列（5.06 vs 5）。
+ - **Fig 2/3 里 CockroachDB 形状不符**（MAE 3.3 pp、r≈0），与 Table 4 里它 Total −18% 是同一件事，
+   已如实标注，没有为了好看去调参。
+diff --git a/docs/REPRODUCTION-TABLE.md b/docs/REPRODUCTION-TABLE.md
+index 2a954e3..91787b9 100644
+--- a/docs/REPRODUCTION-TABLE.md
++++ b/docs/REPRODUCTION-TABLE.md
+@@ -126,8 +126,10 @@ minimal 证明的是「这段调用序列会死锁／会读到脏状态」，不
+ 日志里没有 `all goroutines are asleep`，所以 Table 8 仍是「已测 11、检出 6」。
+ 新增的 3 条 non-blocking 已于 2026-11-25 在 Linux 虚拟机上补跑 `-race`（本机产物仍是 `0xC0000139`）：
+ `kubernetes-36377` 与 `cockroachdb-17112` **各 100/100、首轮命中**，`moby-28682` **0/100**（它不是数据竞争）。
+-这三条是 minimal，**单列、不进上游口径**，所以 Table 12 写作「已测 8 条 + 1 条单列，检出 5」，不再是「已测 6」。
+-依据见 [`BATCH-11-25.md`](BATCH-11-25.md)。
++这三条是 minimal，**单列、不进上游口径**；再加上 2026-11-28 补测的 `boltdb#341`（三探针 9 轮，
++0 条 `DATA RACE`——`Close` 的 `munmap` 与事务 `Commit` 是对象生命周期冲突，不在 TSan 的插桩范围），
++Table 12 现为「**已测 9 条、检出 5**」；能跟论文同口径比的只有上游子集 4 条、检出 **1/4**。
++依据见 [`BATCH-11-25.md`](BATCH-11-25.md) 与 [`BATCH-11-28.md`](BATCH-11-28.md)。
+ 
+ ---
+ 
+-- 
+2.54.0.windows.1
+

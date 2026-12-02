@@ -75,7 +75,7 @@
 | Table 8 | 死锁检测器 2/21 | 仓库内只有 `boltdb-392/results/race_check.txt`（10/10） | 🟡 1/13 | 本地 `ALL/11-18` 已实测 6/13（分 kind），**未推** |
 | Table 9 | non-blocking 致因分布 | 无 | ❌ | 缺统计脚本 |
 | Table 10 / 11 | non-blocking 修复策略 + lift | 无 | ❌ | 同上 |
-| Table 12 | `-race` 10/20 | etcd#4997 RACE 20/20、k8s#9926 RACE 20/20、grpc#1667 ×3 | 🟡 3/6 | 缺 100 次统计与首次命中序号 |
+| Table 12 | `-race` 10/20 | 9 条实测 5 条检出（上游 4 条只检出 1 条）；详见 `COMPLETION-STATUS.md` §3 | 🟡 5/9（上游 1/4） | 论文按 100 次统计，我们多为 3–100 次，只报计数 |
 | Fig 2 / Fig 3 | 创建点时间演化 | 无 | ❌ | P2 末段未出图 |
 | Fig 4 | bug 生命周期 | `report/appendix/p6_lifecycle.md` + `fig4_bug_lifetime.svg`，63/171 条（3/6 应用） | ✅ 缩小规模 | 缺 docker/k8s/cockroachdb 三个应用（部分克隆无本地 blob） |
 | §4 | 复现 41 条 | 仓库 **25 个 bug 点**，其中 **14 条落在论文 41 条内**（blocking 10/21、non-blocking 4/20） | 🟡 14/41 | 另 11 条在集合外，不能填分子 |
