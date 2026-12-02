@@ -1,34 +1,43 @@
-# P4 前置 · 目标 bug 清单与可行性分档
+# P4 Pre-work · Target Bug List and Feasibility Tiers
 
-数据源：`results/data/feasibility_44.csv`（逐条 18 列）。补丁特征解析自 artifact 的 `.txt`（内含完整 unified diff），不走 `git show`，避免 treeless clone 触发网络拉取。
+Data source: `results/data/feasibility_44.csv` (18 columns per row). Patch features are parsed from the artifact's
+`.txt` files (which contain the full unified diff) rather than `git show`, so a treeless clone never triggers a
+network fetch.
 
-## 1. 口径：44 行 ≠ 41 个 bug
+## 1. Definition: 44 Rows ≠ 41 Bugs
 
-| 口径                                    | blocking | non-blocking | 合计   |
-|-----------------------------------------|----------|--------------|--------|
-| 行级（补丁 commit 数，artifact 的 `1`） |       21 |           23 | **44** |
-| bug 级（唯一 BugID）                    |       21 |           20 | **41** |
-| 论文正文                                |       21 |           20 | **41** |
+| Definition                                       | blocking | non-blocking | Total  |
+|--------------------------------------------------|----------|--------------|--------|
+| Row level (patch commits, the artifact's `1`)    |       21 |           23 | **44** |
+| Bug level (unique BugID)                         |       21 |           20 | **41** |
+| Paper body text                                  |       21 |           20 | **41** |
 
-bug 级恰好等于论文的 41，说明 artifact 与论文不矛盾，差异全部来自一个 bug 对应多个补丁 commit。
+Bug level equals the paper's 41 exactly, showing the artifact does not contradict the paper: the whole difference
+comes from one bug having several patch commits.
 
-审计结论（`bugs_master.csv` 逐行对回原表）：171 行 = 85 + 86，(uid, sha) 唯一键 171 个，**搬运值不一致 0 处**；2 行在原表找不到，正是无补丁的 `boltdb#392`、`boltdb#240`（commit hash 为空）。
+Audit conclusion (`bugs_master.csv` matched row by row against the original table): 171 rows = 85 + 86, 171 unique
+(uid, sha) keys, **0 inconsistent transferred values**; 2 rows cannot be found in the original table, and they are
+exactly the patchless `boltdb#392` and `boltdb#240` (empty commit hash).
 
-`Reproduced?` 三值分布：`1` 44 行（41 bug）/ `0` 38 行（37 bug）/ **空白 89 行**。空白是原表原貌，无值可补——强行填 `0` 会凭空造出 89 条"尝试过但失败"的假记录。据此推断作者实际尝试了 78 个 bug（41 成功 + 37 失败），其余 89 个未纳入实验。**此为推断，非论文原文**。
+`Reproduced?` three-value distribution: `1` on 44 rows (41 bugs) / `0` on 38 rows (37 bugs) / **blank on 89 rows**.
+The blanks are as the original table stands and there is no value to fill in — forcing `0` would fabricate 89 fake
+"attempted and failed" records. From this we infer the authors actually attempted 78 bugs (41 success + 37 failure)
+and left the other 89 out of the experiments. **This is an inference, not in the paper.**
 
-## 2. 分档总览
+## 2. Tier Overview
 
-按**补丁 commit** 计（44 行）：
+Counted by **patch commit** (44 rows):
 
-| 档  | 含义                                    | 条数   |
-|-----|-----------------------------------------|--------|
-| A   | 补丁自带新增测试，可直接 `go test -run` | **14** |
-| B   | 仅改产品代码，需自写触发程序            | **28** |
-| C   | 阻塞（无补丁 / commit 不在库）          | **2**  |
+| Tier | Meaning                                          | Rows   |
+|------|--------------------------------------------------|--------|
+| A    | the patch adds a test, directly runnable with `go test -run` | **14** |
+| B    | product code only, a trigger program must be written | **28** |
+| C    | blocked (no patch / commit absent from the repository) | **2**  |
 
-fix commit 在本地快照 **42/44**；在 P1 候选集合 **34/44**；fix 日期晚于 pin 日期 **0/44**。
+The fix commit is present in the local snapshot **42/44**; inside P1's candidate set **34/44**; fix date later than
+the pin date **0/44**.
 
-| 项目        | 条数 | A   | B   | C   |
+| Project     | Rows | A   | B   | C   |
 |-------------|------|-----|-----|-----|
 | etcd        |   16 |   4 |  12 |   0 |
 | grpc-go     |   10 |   5 |   5 |   0 |
@@ -37,40 +46,51 @@ fix commit 在本地快照 **42/44**；在 P1 候选集合 **34/44**；fix 日�
 | kubernetes  |    4 |   0 |   4 |   0 |
 | cockroachdb |    2 |   0 |   2 |   0 |
 
-## 3. 多补丁 bug 必须整组回滚
+## 3. Multi-patch Bugs Must Be Rolled Back as a Whole Group
 
-只有 `etcd#4876` 一个 bug 有 4 个补丁 commit（`91dc6b29a6`、`2c83362e63`、`e129223dbe`、`4bdfc0a46d`）。补丁被拆成多段时，单独回滚任意一段通常不足以复现，**必须整组一起回滚**。同一 bug 内各行的复现状态完全一致，说明 artifact 是按 bug 判定，不是按 commit 逐行判定。
+Only `etcd#4876` has 4 patch commits (`91dc6b29a6`, `2c83362e63`, `e129223dbe`, `4bdfc0a46d`). When a patch is split
+into pieces, rolling back any one piece alone is usually not enough to reproduce; **the whole group must be rolled
+back together**. The reproduction status is identical across all rows of that bug, which shows the artifact judged by
+bug, not row by row by commit.
 
-## 4. 与 P1 候选集的交叉验证（P1 的实质缺陷）
+## 4. Cross-validation Against P1's Candidate Set (P1's Real Defect)
 
-44 行中 34 行的 fix commit 落在 P1 的 3,105 个候选里，缺失 10 条：
+Of the 44 rows, 34 fix commits fall inside P1's 3,105 candidates; 10 are missing:
 
-| 原因                                | 条数  | 性质              |
-|-------------------------------------|-------|-------------------|
-| artifact 无 fix commit              | 2     | 必然缺失          |
-| 是 merge commit（P1 排除 merge）    | 3     | 必然缺失          |
-| **commit 标题不含关键词、正文才含** | **5** | **P1 的实质缺陷** |
+| Reason                                            | Rows  | Nature        |
+|---------------------------------------------------|-------|---------------|
+| the artifact has no fix commit                    | 2     | necessarily missing |
+| it is a merge commit (P1 excludes merges)         | 3     | necessarily missing |
+| **the commit subject has no keyword; only the body does** | **5** | **P1's real defect** |
 
-那 5 条全部被论文标为"已复现"，正文均命中关键词：
+All five are marked "reproduced" by the paper, and all five hit keywords in the body:
 
-- `moby#27782` · `a69a59ff` · *Decouple removing the fileWatcher from reading* —— 命中 race / deadlock / lock
-- `etcd#4474` · `0cb304ec` · *contrib/raftexample: fix restart path* —— 命中 deadlock / lock
-- `grpc#1293` · `7df48bee` · *transport: fix error handling on Stream deletion* —— 命中 lock / context
-- `etcd#7816` · `3ce31acd` · *v3client: wrap watch ctxs with blank ctx* —— 命中 race
-- `etcd#3060` · `7f95780b` · *etcdserver: init raft internal var early* —— 命中 race
+- `moby#27782` · `a69a59ff` · *Decouple removing the fileWatcher from reading* — hits race / deadlock / lock
+- `etcd#4474` · `0cb304ec` · *contrib/raftexample: fix restart path* — hits deadlock / lock
+- `grpc#1293` · `7df48bee` · *transport: fix error handling on Stream deletion* — hits lock / context
+- `etcd#7816` · `3ce31acd` · *v3client: wrap watch ctxs with blank ctx* — hits race
+- `etcd#3060` · `7f95780b` · *etcdserver: init raft internal var early* — hits race
 
-若论文用标题匹配，它们根本进不了人工筛选环节。改用全文口径重算得 4,544（覆盖这 5 条，但总数高 41%），说明论文还有未写明的过滤条件。
+If the paper had used subject matching, these could never have entered the manual screening stage. Recomputing under
+the full-text convention gives 4,544 (covering these 5, but with a total 41% too high), which shows the paper has
+further undescribed filtering conditions.
 
-> **结论：不能用「−3.3%」声称复现了论文的筛选漏斗。** 详见 `report/p1_limitation.md`。
+> **Conclusion: one cannot claim to have replicated the paper's funnel on the strength of "−3.3%".** See `report/p1_limitation.md` for details.
 
-## 5. A 档不等于「能直接跑」
+## 5. Tier A Does Not Mean "Runs Straight Away"
 
-`boltdb#341` 是 A 档，但补丁自带的测试完全无效（`TestDB.Close()` 劫持了 `bolt.DB.Close()` 的调用）。真正跑起来还差三关：回滚到修复前版本（treeless clone 会联网拉 tree）、用 Go 1.10 编译（2015–2018 的代码现代 Go 大概率编译失败）、并发 bug 需重复 N 次统计。
+`boltdb#341` is Tier A, but the test the patch adds is completely ineffective (`TestDB.Close()` hijacks the call to
+`bolt.DB.Close()`). Three hurdles remain before it actually runs: rolling back to the pre-fix version (a treeless
+clone would fetch the tree over the network), building with Go 1.10 (2015–2018 code very likely fails under modern
+Go), and repeating a concurrency bug N times for statistics.
 
-**剩余 13 条 A 档必须逐条确认测试真的调用到了被修复的函数。**
+**The remaining 13 Tier A items must each be checked to confirm the test really calls the fixed function.**
 
-建议执行顺序（依赖从轻到重）：① `boltdb@7fb06fee` → ② `boltdb#341` → ③ `etcd#5199`（可 `go test ./clientv3/...` 单包跑）。Kubernetes 与 CockroachDB 全部为 B 档且编译体量最大，放到模板验证通过之后。
+Suggested execution order (dependencies from light to heavy): ① `boltdb@7fb06fee` → ② `boltdb#341` → ③ `etcd#5199`
+(runnable on a single package with `go test ./clientv3/...`). Kubernetes and CockroachDB are all Tier B with the
+largest build footprints, so they go after the template is validated.
 
 ---
 
-复现：`cd code && ./run.sh feasibility`（生成可行性表）、`./run.sh audit`（生成审计结论，仅需 `repro/data/`）。
+Reproduce: `cd code && ./run.sh feasibility` (generate the feasibility table), `./run.sh audit` (generate the audit
+conclusion; needs only `repro/data/`).

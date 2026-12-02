@@ -1,32 +1,44 @@
-# P1 · 关键词挖掘及其局限
+# P1 · Keyword Mining and Its Limitations
 
-论文 §4 用 11 个并发关键词（race, deadlock, synchronization, concurrency, lock, mutex, atomic, compete, context, once, goroutine leak）过滤六个项目的 commit 历史，得到 **3,211 个候选**。关键词表与论文原文逐项一致；但论文**没写匹配标题还是整个 message、也没写是否含 merge commit**，而这个数字对此极度敏感。
+Paper §4 filters the six projects' commit histories with 11 concurrency keywords (race, deadlock, synchronization,
+concurrency, lock, mutex, atomic, compete, context, once, goroutine leak), yielding **3,211 candidates**. The keyword
+list matches the paper item by item; but the paper **does not say whether it matched the subject or the whole message,
+nor whether merge commits were included**, and the number is extremely sensitive to both.
 
-## 1. 四种口径实测（快照 147,763 个 commit）
+## 1. Four Conventions Measured (snapshot of 147,763 commits)
 
-crdb = CockroachDB，k8s = Kubernetes；「标题 / 全文」指匹配 commit 标题还是整条 message，「无 / 含 merge」指是否计入 merge commit。
+crdb = CockroachDB, k8s = Kubernetes; "subject / full text" means whether the commit subject or the whole message is
+matched, "without / with merges" whether merge commits are counted.
 
-| 口径              | boltdb | etcd | grpc | docker | crdb | k8s  | 合计      | 偏差      |
-|-------------------|--------|------|------|--------|------|------|-----------|-----------|
-| **标题·无 merge** |     15 |  414 |  167 |    543 | 1127 |  839 | **3,105** | **−3.3%** |
-| 标题·含 merge     |     23 |  531 |  187 |    833 | 1581 | 1192 | 4,347     | +35.4%    |
-| 全文·无 merge     |     21 |  546 |  199 |    949 | 2226 | 1214 | 5,155     | +60.5%    |
-| 全文·含 merge     |     36 |  822 |  259 |   1420 | 3117 | 2846 | 8,500     | +164.7%   |
+| Convention            | boltdb | etcd | grpc | docker | crdb | k8s  | Total     | Deviation |
+|-----------------------|--------|------|------|--------|------|------|-----------|-----------|
+| **subject · no merges** |     15 |  414 |  167 |    543 | 1127 |  839 | **3,105** | **−3.3%** |
+| subject · with merges  |     23 |  531 |  187 |    833 | 1581 | 1192 | 4,347     | +35.4%    |
+| full text · no merges  |     21 |  546 |  199 |    949 | 2226 | 1214 | 5,155     | +60.5%    |
+| full text · with merges |    36 |  822 |  259 |   1420 | 3117 | 2846 | 8,500     | +164.7%   |
 
-采用「标题·无 merge」为主口径，依据不是"最接近论文"，而是两条方法上的理由：merge commit 没有代码改动、本身不可能引入或修复 bug，命中关键词往往只是 PR 分支名带 `lock`/`race`；正文匹配会引入大量无关命中（`lock` 命中 `block`/`clock`，`context` 几乎出现在每个涉及 `context.Context` 的说明里），全文口径是标题口径的 1.66 倍。
+"Subject · no merges" is adopted as the primary convention, and the justification is not "closest to the paper" but two
+methodological reasons: merge commits carry no code change and cannot introduce or fix a bug themselves, and their
+keyword hits usually come merely from a PR branch name containing `lock`/`race`; matching the body pulls in a mass of
+irrelevant hits (`lock` matches `block`/`clock`, and `context` appears in almost every description that touches
+`context.Context`), making the full-text convention 1.66 times the subject one.
 
-## 2. 但总数接近不等于集合正确
+## 2. But a Close Total Does Not Mean a Correct Set
 
-用 44 个补丁 commit 交叉验证，**34/44** 落在候选里。缺失的 10 条中，有 **5 条是"标题不含关键词、正文才含"**（`moby#27782`、`etcd#4474`、`grpc#1293`、`etcd#7816`、`etcd#3060`），而它们全被论文标为"已复现"——若论文用标题匹配，这 5 条根本进不了人工筛选环节。
+Cross-validating with the 44 patch commits, **34/44** fall inside the candidates. Of the 10 missing, **5 have a subject
+with no keyword and a body that does** (`moby#27782`, `etcd#4474`, `grpc#1293`, `etcd#7816`, `etcd#3060`), and all five
+are marked "reproduced" by the paper — if the paper had used subject matching, those 5 could never have entered the
+manual screening stage.
 
-改用全文口径重算得 4,544（覆盖这 5 条，但总数高 41%），说明论文还有未写明的过滤条件。
+Recomputing under the full-text convention gives 4,544 (covering those 5, but with a total 41% too high), which shows
+the paper has further undescribed filtering conditions.
 
-> **不能用「−3.3%」声称复现了论文的筛选漏斗。这一点主动说明优于被指出。**
+> **One should not claim to have replicated the paper's funnel on the strength of "−3.3%". Disclosing this proactively is better than being called out.**
 
-## 3. 局限（validity threats）
+## 3. Limitations (threats to validity)
 
-1. 论文未公布口径，主口径的选择带推断成分；四种口径完整数字已列，可复核。
-2. **未复现人工判定环节**：171 这个数字直接取自 artifact，研究的是"筛选环节的规模"，不是"人工阅读 3,211 个候选后确认 171 个 bug"的结论。
-3. 快照日期与论文的 ≤41 个 commit 差异已被 P0 消除（六仓 commit 数完全相等），但仍无法排除作者使用了非主干分支。
+1. The paper does not publish its convention, so the choice of the primary convention is partly inference; the full numbers for all four conventions are listed and re-checkable.
+2. **The manual adjudication stage was not replicated**: the number 171 comes directly from the artifact, so what is studied is "the scale of the screening stage", not the conclusion "171 bugs were confirmed after reading 3,211 candidates by hand".
+3. The snapshot-date difference from the paper's ≤41 commits was eliminated by P0 (the six repositories' commit counts are exactly equal), but it still cannot be ruled out that the authors used non-mainline branches.
 
-复现：`cd code && ./run.sh mine`（`--scope subject|message`、`--merges include|exclude` 可切口径）。
+Reproduction: `cd code && ./run.sh mine` (`--scope subject|message`, `--merges include|exclude` switch the convention).
