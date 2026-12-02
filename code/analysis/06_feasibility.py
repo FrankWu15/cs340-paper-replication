@@ -227,7 +227,7 @@ def main() -> int:
     n_bugs = len({x["bug_id"] for x in out_rows})
     L: list[str] = []
     L.append(f"# P4 prerequisite: feasibility table for {n_bugs} target bugs\n")
-    L.append(f"Data source: the {n_rows} rows with `reproduced=1` in `repro/data/bugs_master.csv`, "
+    L.append(f"Data source: the {n_rows} rows with `reproduced=1` in `data/bugs_master.csv`, "
              f"corresponding to **{n_bugs} unique bugs**.")
     L.append("Patch features are parsed from the artifact's `.txt` (which holds the full unified diff) rather than `git show`,")
     L.append("avoiding network fetches on treeless clones.\n")

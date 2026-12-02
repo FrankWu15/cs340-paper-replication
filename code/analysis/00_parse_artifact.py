@@ -6,7 +6,7 @@ Inputs (--artifact points at the extracted go-concurrency-bugs-master):
     non-blocking-bugs/{app}/*.txt   86 fix patches
     bug table.xlsx                  3 worksheets: application / blocking / non-blocking
 
-Outputs (--outdir, default repro/data):
+Outputs (--outdir, default data/):
     bug_table_application.csv       raw data of the paper's Table 1 (6 projects)
     bug_table_blocking.csv          85 blocking-bug annotations
     bug_table_non_blocking.csv      86 non-blocking-bug annotations

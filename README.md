@@ -245,7 +245,7 @@ owners and symptoms are in [code/cases/README.md](code/cases/README.md).
 │   ├── PRESENTATION-REQUIREMENTS.md  breakdown of the presentation requirements
 │   └── BATCH-11-18.md / BATCH-11-21.md  records of the two supplementary batches
 ├── report/
-│   ├── appendix/        six appendices P0/P1/P2/P4/P6 + Table 3, Tables 6–11, gRPC-C comparison
+│   ├── appendix/        eleven appendix files: P0/P1/P2/P4/P6, the P4 boltdb rerun, Table 3, Tables 6–11, Fig 2/3, gRPC-C comparison, Xu's rerun report
 │   └── figures/         Fig 2 / Fig 3 / Fig 4 (SVG plus comparison against the paper's original figures)
 └── results/
     ├── data/            repro_summary.csv (machine-readable master table of 33 reproduction records)
@@ -472,7 +472,7 @@ Supporting files (not cases): `code/cases/README.md` (per-item owners and sympto
 | `data/grpc_c_creation_sites.csv`, `data/table3_dynamic.csv` | gRPC-C thread creation sites, measured dynamic goroutines for Table 3 |
 | `results/data/repro_summary.csv` | machine-readable master table of 33 reproduction records |
 | `results/attempts-11-21/` | negative results for 3 etcd cases (attempted, not reproduced, not counted in the numerator) |
-| `report/appendix/*.md`, `report/figures/*.svg` | six appendices (P0/P1/P2/P4/P6, Table 3, Tables 6–11, gRPC-C comparison) and figures |
+| `report/appendix/*.md`, `report/figures/*.svg` | eleven appendix files (P0/P1/P2/P4/P6, the P4 boltdb rerun, Table 3, Tables 6–11, Fig 2/3, the gRPC-C comparison, Xu Ruxuan's rerun report) and figures |
 | `docs/{PLACEMENT,MIGRATION,ENVIRONMENT,COMPLETION-STATUS,P5-CHECKLIST,REPRODUCTION-TABLE,GAP-LIST,REPLICATION-PLAN,PRESENTATION-REQUIREMENTS,BATCH-11-18,BATCH-11-21,BATCH-11-25,BATCH-11-28}.md` | placement rules, relocation cross-reference, environment notes, item-by-item status of the 19 experiments, the P5 checklist, 41→24 detail, gap list, replication plan, presentation breakdown, records of the three batches |
 | `docs/SEMLIII-README.md` | Xu Ruxuan's personal replication guide (4 cases, pinned environment, rerun commands, file-level changes) |
 | `scripts/{00_provision_linux.sh, xu_setup.sh, xu_run.sh, xu_env.sh, xu_environment.lock, xu.Dockerfile, tests/}` | Ubuntu provisioning and Xu Ruxuan's pinned personal environment, runners and script tests |

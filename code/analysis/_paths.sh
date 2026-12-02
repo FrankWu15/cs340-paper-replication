@@ -9,8 +9,8 @@
 #   source "$(dirname "${BASH_SOURCE[0]}")/_paths.sh"
 #   echo "$REPO_ROOT"   # upstream repository directory (repos/ or 6app/, either is accepted)
 #
-# Machine-specific settings (Go toolchain, binary directory) live in repro/local.env, which is not versioned.
-# See repro/local.env.example for the template.
+# Machine-specific settings (Go toolchain, binary directory) live in code/harness/local.env or *.local.env, which is not versioned.
+# See code/harness/local.env for the template.
 
 set -u
 

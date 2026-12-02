@@ -6,7 +6,7 @@ Inputs:
     data/bugs_master.csv        produced by 00_parse_artifact.py
     data/p0_artifact_checks.md  likewise
 
-Path resolution matches _paths.sh: environment variable > repro/local.env > in-project auto-detection.
+Path resolution matches _paths.sh: environment variable > code/harness/local.env > in-project auto-detection.
 Moving to another machine needs no edit of this file.
 
 Usage:
@@ -30,7 +30,7 @@ PROJECT = REPRO.parent
 
 
 def _load_local_env(path: Path) -> None:
-    """Read repro/local.env (KEY="VALUE" lines) without overriding existing environment variables."""
+    """Read a local.env file (KEY="VALUE" lines) without overriding existing environment variables."""
     if not path.exists():
         return
     for raw in path.read_text(encoding="utf-8").splitlines():

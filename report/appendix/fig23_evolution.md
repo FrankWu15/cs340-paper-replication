@@ -39,9 +39,9 @@ blobs that cannot be fetched are skipped explicitly rather than a few files bein
 
 ## 2. Results
 
-![fig2](figures/fig2_shared_memory.svg)
+![fig2](../figures/fig2_shared_memory.svg)
 
-![fig3](figures/fig3_message_passing.svg)
+![fig3](../figures/fig3_message_passing.svg)
 
 The solid lines are our measurements; the pale dashed lines are the original curves recovered from the paper PDF
 (`extract_fig23.py`, calibration residual 0.00 px, accuracy about ±0.02). Fig 2's y-axis is 0–1 as in the paper; Fig 3's

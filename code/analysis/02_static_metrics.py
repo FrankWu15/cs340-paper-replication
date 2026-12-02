@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPRO = HERE.parent
-# Run inside repro/ so go.mod applies (tools/goast uses the standard library only)
+# Run from code/tools/goast so its own go.mod applies (goast uses the standard library only)
 DEFAULT_GOAST = "go run ./tools/goast"
 
 

@@ -59,7 +59,7 @@ two k8s / crdb ones need a live control plane and cgo + RocksDB respectively. `-
 observable invariants. On 2026-11-25 the detector was re-run on an Ubuntu 18.04 VM (`run_race.sh`, 100 rounds each):
 `kubernetes-36377` and `cockroachdb-17112` **hit on the first round, 100/100**, and `moby-28682` was **0/100**
 (it is not a data race). Reasons and alternatives are in §5 of [`real-repo-notes.md`](real-repo-notes.md); the batch
-record is in [`docs/BATCH-11-25.md`](../../../docs/BATCH-11-25.md).
+record is in [`docs/BATCH-11-25.md`](../../docs/BATCH-11-25.md).
 
 `moby-2d21996/` also lives in this directory, but it is **not inside the paper's 41** (it is in the 171 master table
 with `reproduced` blank), so it is not counted in the 10 above.

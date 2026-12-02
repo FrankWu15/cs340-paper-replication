@@ -2,7 +2,7 @@
 
 > Paper: Tengfei Tu, Xiaoyu Liu, Linhai Song, Yiying Zhang. *Understanding Real-World Concurrency Bugs in Go*. ASPLOS'19.
 > Data and fix patches: https://github.com/system-pclub/go-concurrency-bugs
-> Executable steps are in `repro/README.md`; this document explains "why it is done this way".
+> Executable steps are in `code/harness/README.md`; this document explains "why it is done this way".
 >
 > ---
 >
@@ -213,16 +213,16 @@ Excel serial is 43241 on all six rows. Taking `--before=2018-05-22` is what incl
 | Item | Default location | Override |
 |---|---|---|
 | Upstream repositories | `6app/` under the project root (also accepts `repos/`) | `REPO_ROOT` |
-| Pin tables / logs | `repro/logs/` | `LOG_DIR` |
-| Reports / intermediate results | `repro/out/` | `OUT_DIR` |
+| Pin tables / logs | `results/out/logs/` | `LOG_DIR` |
+| Reports / intermediate results | `results/out/` | `OUT_DIR` |
 | Binaries (goast) | the system temp directory | `BIN_DIR` |
 | Go toolchains | `go` on `PATH` | `GO_MODERN` / `GO_LEGACY` |
 
 The resolution logic lives in `scripts/_paths.sh` (bash) and in the same-named function at the top of
-`00_env_report.py` (python), with identical precedence: environment variable > `repro/local.env` > auto-detection
+`00_env_report.py` (python), with identical precedence: environment variable > `code/harness/local.env` > auto-detection
 inside the project.
 
-Machine-specific items go into `repro/local.env` (not in version control; template `local.env.example`).
+Machine-specific items go into `*.local.env` (not in version control; the tracked template is `code/harness/local.env`).
 Why pull that file out separately: on this Windows machine, a self-compiled exe placed under Desktop is denied file
 access by system policy (`winapi error #5`), so `BIN_DIR` points at `C:/gs/bin`; Linux has no such restriction.
 

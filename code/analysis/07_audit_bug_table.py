@@ -131,7 +131,7 @@ def main() -> int:
     # ---------- report ----------
     L: list[str] = []
     L.append("# Bug table consistency audit\n")
-    L.append("Checks `repro/data/bugs_master.csv` against the paper artifact's blocking / "
+    L.append("Checks `data/bugs_master.csv` against the paper artifact's blocking / "
              "non-blocking tables,")
     L.append("confirming the reproduction statuses were not copied wrong and clarifying the difference between \"41\" and \"44\".\n")
 

@@ -1,4 +1,4 @@
-uid,bug_id,app,behavior,cause_group,fix_commit,fix_date,after_pin,in_repo,in_p1_candidates,files,ins,del,is_merge,touches_test,new_test_funcs,grade,reason
+﻿uid,bug_id,app,behavior,cause_group,fix_commit,fix_date,after_pin,in_repo,in_p1_candidates,files,ins,del,is_merge,touches_test,new_test_funcs,grade,reason
 moby#17176,moby#17176,docker,blocking,shared_memory,2f16895ee94848e2d8ad72bc01968b4c88d84cb8,2015-10-19,0,1,1,2,30,0,0,1,TestDevmapperLockReleasedDeviceDeletion,A,patch adds test TestDevmapperLockReleasedDeviceDeletion
 moby#8909,moby#8909,docker,blocking,shared_memory,03ea2166b66632ee7cdd824d7acd87b15c9bccb2,2014-11-03,0,1,1,2,79,1,0,1,TestPsListContainersFilterExited,A,patch adds test TestPsListContainersFilterExited
 moby#27782,moby#27782,docker,blocking,message_passing,a69a59ffc7e3d028a72d1195c2c1535f447eaa84,2016-10-28,0,1,0,1,17,5,0,0,,B,product code only; needs a hand-written trigger
@@ -12,10 +12,10 @@ etcd#6278,etcd#6278,etcd,blocking,message_passing,9497e9678cdc64785847993c96ff27
 etcd#5199,etcd#5199,etcd,blocking,message_passing,22797c718504868665b78f143a595138cb521edf,2016-04-26,0,1,1,2,79,6,0,1,TestMutexSessionRelock,A,patch adds test TestMutexSessionRelock
 etcd#5349,etcd#5349,etcd,blocking,message_passing,120020fa9c3d4b6c98d7beb863ac4c6bfe4d499b,2016-05-13,0,1,1,3,46,27,0,1,TestElectionSessionRecampaign,A,patch adds test TestElectionSessionRecampaign
 etcd#4033,etcd#4033,etcd,blocking,message_passing,b7cf2385e6874d07f32f183007e50f4448b7e3a2,2015-12-21,0,1,1,2,123,10,0,1,TestProposeOnCommit,A,patch adds test TestProposeOnCommit
-grpc#793,grpc#793,grpc-go,blocking,shared_memory,5a547ed72c09faf4050739d54caea1d51f4d276d,2016-07-29,0,1,0,2,22,1,1,1,TestServerGracefulStopIdempotent,A,merge commit, recovered with diff <sha>^1; patch adds test TestServerGracefulStopIdempotent
+grpc#793,grpc#793,grpc-go,blocking,shared_memory,5a547ed72c09faf4050739d54caea1d51f4d276d,2016-07-29,0,1,0,2,22,1,1,1,TestServerGracefulStopIdempotent,A,"merge commit, recovered with diff <sha>^1; patch adds test TestServerGracefulStopIdempotent"
 grpc#1459,grpc#1459,grpc-go,blocking,message_passing,c29d6389e66f5da1a226df88607857aab4db9f7a,2017-08-25,0,1,1,1,4,0,0,0,,B,product code only; needs a hand-written trigger
 grpc#1850,grpc#1850,grpc-go,blocking,message_passing,484b3ebb4ab56d3decc8240d599718bdbefcf7eb,2018-02-13,0,1,1,3,48,0,0,1,TestClientDoesntDeadlockWhileWritingErrornousLargeMessages,A,patch adds test TestClientDoesntDeadlockWhileWritingErrornousLargeMessages
-grpc#639,grpc#639,grpc-go,blocking,message_passing,262ed2bd6d1c8cbaa14b43c3815d2e01e4f65ca8,2016-04-22,0,1,0,1,31,29,1,0,,B,merge commit, recovered with diff <sha>^1; product code only, needs a hand-written trigger
+grpc#639,grpc#639,grpc-go,blocking,message_passing,262ed2bd6d1c8cbaa14b43c3815d2e01e4f65ca8,2016-04-22,0,1,0,1,31,29,1,0,,B,"merge commit, recovered with diff <sha>^1; product code only, needs a hand-written trigger"
 grpc#1293,grpc#1293,grpc-go,blocking,message_passing,7df48bee8829276b13ef52bff4e1c47b9d55cd7d,2017-06-14,0,1,0,2,41,0,0,1,TestInflightStreamClosing,A,patch adds test TestInflightStreamClosing
 grpc#1424,grpc#1424,grpc-go,blocking,message_passing,4e56696c6c5a8cd7b711a1eb8936463559361da5,2017-08-04,0,1,1,2,25,0,0,1,TestClientLBWatcherWithClosedBalancer,A,patch adds test TestClientLBWatcherWithClosedBalancer
 boltdb#392,boltdb#392,boltdb,blocking,message_passing,,,,0,0,0,0,0,0,0,,C,the artifact provides no fix patch (the paper gives no fix commit either)

@@ -2,8 +2,8 @@
 """05_stats_figures.py -- reproduce the paper's Tables 6/7/9/10/11 and both lift sets.
 
 The data source is the artifact's two one-hot annotation tables:
-    repro/data/bug_table_blocking.csv      85 rows (blocking)
-    repro/data/bug_table_non_blocking.csv  86 rows (non-blocking)
+    data/bug_table_blocking.csv      85 rows (blocking)
+    data/bug_table_non_blocking.csv  86 rows (non-blocking)
 Each column marks one of the paper's cause / fix strategy / patch primitive labels.
 
 This script only recomputes "annotation -> crosstab -> lift"; it does no manual relabelling (item 3 of the
@@ -41,7 +41,7 @@ Outputs:
 
 Usage (from the ALL/11-21 directory):
     python code/analysis/05_stats_figures.py
-    python code/analysis/05_stats_figures.py --data-dir ../../../repro/data
+    python code/analysis/05_stats_figures.py --data-dir data
 
 Exit codes: 0 every cell matches; 3 some row falls into no category; 4 differences from the paper's tables (written into the report).
 """

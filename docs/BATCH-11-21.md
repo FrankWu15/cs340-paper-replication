@@ -10,9 +10,9 @@ Seven items in this batch: **① Figure 4 of the paper (bug lifetime CDF)**; **�
 
 | Item | Type | Mechanism | buggy | fixed | Evidence |
 |---|---|---|---|---|---|
-| `etcd#4033` | blocking | raftexample receives proposals and consumes `Ready()` in the same `select`, so `Propose()` self-locks | **HANG** (45s timeout, all three `serveChannels` stuck) | PASS 1.4s | [`case`](code/cases/etcd-4033/) |
-| `etcd#4474` | blocking | on restart, WAL replay calls `ApplyConfChange` on an `rc.node` not yet created | **CRASH** (SIGSEGV @ `raft.go:107`) | CLEAN (elects and commits normally after restart) | [`case`](code/cases/etcd-4474/) |
-| `etcd#6278` | blocking | `NewElection("test")`'s range counts the existing key `testa` into the queue and waits for a key that never appears | **DEADLOCK** (Campaign times out at 5.00s) | CLEAN (elected in 0.00s) | [`case`](code/cases/etcd-6278/) |
+| `etcd#4033` | blocking | raftexample receives proposals and consumes `Ready()` in the same `select`, so `Propose()` self-locks | **HANG** (45s timeout, all three `serveChannels` stuck) | PASS 1.4s | [`case`](../code/cases/blocking/etcd-4033/) |
+| `etcd#4474` | blocking | on restart, WAL replay calls `ApplyConfChange` on an `rc.node` not yet created | **CRASH** (SIGSEGV @ `raft.go:107`) | CLEAN (elects and commits normally after restart) | [`case`](../code/cases/blocking/etcd-4474/) |
+| `etcd#6278` | blocking | `NewElection("test")`'s range counts the existing key `testa` into the queue and waits for a key that never appears | **DEADLOCK** (Campaign times out at 5.00s) | CLEAN (elected in 0.00s) | [`case`](../code/cases/blocking/etcd-6278/) |
 
 All three are inside the 41 in `repro_targets.csv` and count directly in the denominator.
 
@@ -24,7 +24,7 @@ All three are inside the 41 in `repro_targets.csv` and count directly in the den
 | blocking | 10/21 (48%) | **13/21 (62%)** |
 | etcd | 3/13 | **6/13** |
 
-`data/repro_summary_1121.csv` holds this batch's 3 rows, with the same fields as `repro_summary_1118.csv`.
+`results/data/repro_summary_1121.csv` holds this batch's 3 rows, with the same fields as `repro_summary_1118.csv`.
 On 2026-11-22 both batches' 6 rows were merged into `results/data/repro_summary.csv`, 33 rows in the master table;
 the item-by-item list is in [`REPRODUCTION-TABLE.md`](REPRODUCTION-TABLE.md).
 
@@ -42,7 +42,7 @@ the item-by-item list is in [`REPRODUCTION-TABLE.md`](REPRODUCTION-TABLE.md).
 
 ## Three Attempted Without Success (negative results, archived together)
 
-`results/data/attempts_1121.csv`, raw logs in `results/logs/`.
+`results/attempts-11-21/attempts_1121.csv`, raw logs in `results/logs/`.
 
 | Item | How it ran | Result | Reason |
 |---|---|---|---|
@@ -94,7 +94,7 @@ Paper §3.1: gRPC-C has 140K lines and only **5 thread creation sites, 0.03/KLOC
 | Per KLOC | 0.03 | **0.034** |
 
 Source: gRPC v1.10.0 (2018-03-01, `474c595`), obtained through a gitee mirror (direct GitHub access was blocked by
-the proxy). Details in [`case`](code/cases/grpc-c-creation/).
+the proxy). Details in [`case`](../code/analysis/grpc-c-creation/).
 
 ---
 
@@ -115,8 +115,8 @@ threads, self-consistent.
 
 **The lifetime column is not replicable**: measured averages 9.17% (client) / 6.12% (server), against the paper's
 63.65% / 76.97%. The reason is that the local loopback sustains 3,940 RPS with short-lived goroutines forming the vast
-majority, so a 309 ms sample sees only about 1%. Details in [`case`](code/cases/table3-dynamic/) and
-[`report`](report/table3_dynamic.md).
+majority, so a 309 ms sample sees only about 1%. Details in [`case`](../code/analysis/table3-dynamic/) and
+[`report`](../report/appendix/table3_dynamic.md).
 
 gRPC-C was not run: the mirror's `third_party` submodules are all empty and will not install, so the C-side figures
 are cited from the paper.
@@ -146,8 +146,8 @@ returns 502. To complete them, re-clone those three repositories on a machine wi
 The paper's five cross-tabulations plus two sets of correlation coefficients had been marked 🟡 ("data ready, tables
 not produced"). This batch adds the statistics script.
 
-- Script: [`code/analysis/05_stats_figures.py`](code/analysis/05_stats_figures.py)
-- Report: [`report/tables_6_11.md`](report/tables_6_11.md)
+- Script: [`code/analysis/05_stats_figures.py`](../code/analysis/05_stats_figures.py)
+- Report: [`report/tables_6_11.md`](../report/appendix/tables_6_11.md)
 - Data: `results/tables/*.csv` (five tables plus three lift matrices)
 
 ## Result: All Five Tables Match Cell by Cell
@@ -202,7 +202,7 @@ was not bent to match.
 
 # VI. gRPC-C Primitive Comparison (746 vs 786)
 
-Report `report/grpc_c_vs_go.md`, script `code/cases/grpc-c-primitives/`.
+Report `report/appendix/grpc_c_vs_go.md`, script `code/analysis/grpc-c-primitives/` (as `code/cases/grpc-c-primitives` in the staging tree below).
 
 The paper's sentence "gRPC-C only uses lock, and it is used in 746 places (5.3 per KLOC)" states no definition. Counting
 by "`src/core/` + `include/`, `gpr_mu_lock/unlock/trylock` call sites":
@@ -246,7 +246,7 @@ its Total −18% in Table 4.
 
 ## Files and Landing Points
 
-`code/`, `data/`, `results/` and `report/` can be copied straight over the repository root.
+`code/`, `data/`, `results/` and `report/` can be copied straight over the repository root. The tree below is the batch's staging layout; the `code/cases/grpc-c-*` and `code/cases/table3-dynamic` folders later moved to `code/analysis/`, and the batch reports moved to `report/appendix/`.
 
 ```
 11-21/

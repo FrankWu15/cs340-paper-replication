@@ -3,5 +3,5 @@ sync_ping_pong,1,client,18,7,2.57,7.33,2.46,3940,measured on the Go side; os_thr
 sync_ping_pong,1,server,10,5,2.00,4.00,2.50,3940,the server does not start a goroutine per RPC
 qps_unconstrained,200,client,216,7,30.86,201.46,1.07,0,the paper's 201.46 corresponds to about 1000 concurrent RPCs
 qps_unconstrained,200,server,10,5,2.00,6.36,1.57,0,
-qps_unconstrained,1000,client,1019,7,145.57,201.46,5.06,0,back-solving gives 5.06 C threads, i.e. about 5, consistent with the gRPC-C thread pool size
+qps_unconstrained,1000,client,1019,7,145.57,201.46,5.06,0,"back-solving gives 5.06 C threads, i.e. about 5, consistent with the gRPC-C thread pool size"
 qps_unconstrained,1000,server,14,8,1.75,6.36,2.20,0,the server goroutine count is 2.9x off the paper's implied value
