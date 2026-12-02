@@ -1,193 +1,246 @@
-# P5 检测器评测 · 待检测清单
+# P5 Detector Evaluation — Checklist of Cases to Test
 
-> 对应论文 Table 8（§5.3 内置死锁检测器）与 Table 12（§6.3 `-race` 检出率）。
-> 本文件只回答两个问题：**要检测哪些 bug**、**每条检测什么**。
-> 骨架 CSV 见 `results/data/p5_checklist.csv`（19 行，字段已按行填好，空列待跑）。
-> 文中 `code/cases/...`、`code/harness/...` 路径均相对 `ALL/11-14`（已复现的 19 条都在那里，本批 11-18 只有 etcd 三条）。
+> Covers Table 8 (paper §5.3, the built-in deadlock detector) and Table 12 (paper §6.3, the `-race` detection rate).
+> This document answers exactly two questions: **which bugs to test**, and **what each test measures**.
+> The skeleton CSV is `results/data/p5_checklist.csv` (19 rows; fields are filled per row, empty columns await a run).
+> Paths such as `code/cases/...` and `code/harness/...` are relative to `ALL/11-14` (where the 19 reproduced cases live; this batch, 11-18, contributes only the three etcd ones).
 
 ---
 
-## 0. 两个检测器，各只检测一件事
+## 0. Two Detectors, Each Testing One Thing Only
 
-| 检测器 | 论文位置 | 检测什么 | 判据 | 论文预期 |
+| Detector | Paper location | What it tests | Criterion | Paper's expectation |
 |---|---|---|---|---|
-| 内置 deadlock detector | Table 8 | 进程是否进入"所有 goroutine 都睡死、且无 timer / netpoll 能再唤醒" | stderr 含 `fatal error: all goroutines are asleep - deadlock!` | 2/21 |
-| `-race`（TSan） | Table 12 | 是否存在 data race（happens-before 违例） | stderr 含 `WARNING: DATA RACE`，栈落在 bug 附近 | 10/20 |
+| built-in deadlock detector | Table 8 | Whether the process reaches "all goroutines asleep, with no timer / netpoll able to wake it" | stderr contains `fatal error: all goroutines are asleep - deadlock!` | 2/21 |
+| `-race` (TSan) | Table 12 | Whether a data race exists (a happens-before violation) | stderr contains `WARNING: DATA RACE`, with the stack near the bug | 10/20 |
 
-两者都是 Go 工具链自带能力，不是我们自加的：前者是 `runtime.checkdead()`，无需任何编译参数；后者是 `go build -race`。
+Both are capabilities built into the Go toolchain rather than something we added: the first is `runtime.checkdead()`,
+which needs no build flags; the second is `go build -race`.
 
 ---
 
-## 1. 判定必须分四类，不能只分"检出 / 未检出"
+## 1. Verdicts Must Be Split into Four Classes, Not Just "detected / not detected"
 
-这是 P5 最容易做错的地方。实测输出有三种"没报 deadlock"的样子，含义完全不同：
+This is where P5 is easiest to get wrong. Measured output has three kinds of "no deadlock reported", and they mean
+completely different things:
 
-| 观测 | 分类 | 计入 | 说明 |
+| Observation | Class | Counted | Note |
 |---|---|---|---|
-| `fatal error: all goroutines are asleep - deadlock!`，exit 2 | **DETECTED** | 分子 | 唯一算检出的形态 |
-| 挂到外部 timeout、进程未退出、也没有上面那句话 | **SILENT_HANG** | 分母 | 还有 goroutine 在跑（timer / netpoll / 后台 worker），`checkdead()` 不满足条件 |
-| 正常报错 / 断言失败 / panic / SIGSEGV 后退出 | **OTHER_FAIL** | 分母 | bug 触发了，但不是死锁形态；对 detector 而言是未检出 |
-| 正常退出、bug 根本没触发 | **INVALID** | 不计 | 试验无效，必须重跑 |
+| `fatal error: all goroutines are asleep - deadlock!`, exit 2 | **DETECTED** | numerator | the only shape that counts as detection |
+| Stalls to an external timeout, process never exits, and no such line | **SILENT_HANG** | denominator | something is still runnable (timer / netpoll / background worker), so `checkdead()` is not satisfied |
+| Exits after a normal error / assertion failure / panic / SIGSEGV | **OTHER_FAIL** | denominator | the bug fired, but not in deadlock form; for the detector it is not a detection |
+| Exits normally, bug never fired | **INVALID** | not counted | the trial is invalid and must be re-run |
 
-`-race` 侧同理：`WARNING: DATA RACE` 才算检出；`FAIL`（断言失败）、`panic: send on closed channel`、时序断言被拖慢导致的失败都是 OTHER_FAIL，**不能进分子**。之前 `TestDB_Open_InitialMmapSize` 在 `-race` 下必失败就是这类污染。
+The `-race` side works the same way: only `WARNING: DATA RACE` counts as detection; `FAIL` (an assertion failure),
+`panic: send on closed channel`, and failures caused by a timing assertion merely being slowed down are all
+OTHER_FAIL and **must not enter the numerator**. The earlier case of `TestDB_Open_InitialMmapSize` always failing
+under `-race` was exactly this kind of contamination.
 
 ---
 
-## 2. 为什么 real-repo 类几乎抓不到：timer 只是第一层，更硬的是"全体睡死"
+## 2. Why real-repo Cases Almost Never Trigger: Timers Are Only the First Layer; "Everything Asleep" Is the Harder One
 
-### 2.1 timer 抑制是真实机制
+### 2.1 Timer suppression is a real mechanism
 
-`runtime.checkdead()` 的判定条件是"**没有可运行的 goroutine，且 timers 队列为空、netpoller 无就绪事件**"。而 `go test -timeout Ns` 正是靠一个 pending timer 实现的——只要这个 timer 还挂着，`checkdead()` 就认为"进程还可能被唤醒"，**不会报 deadlock**，进程会一直挂到 timer 到期，然后由 testing 框架打印 `panic: test timed out after Ns`。
+`runtime.checkdead()`'s condition is "**no runnable goroutine, the timers queue empty, and no ready events on the
+netpoller**". And `go test -timeout Ns` works precisely via a pending timer — while that timer is outstanding,
+`checkdead()` considers the process still wakeable and **will not report a deadlock**; the process hangs until the
+timer expires, then the testing framework prints `panic: test timed out after Ns`.
 
-这条不是推论，写 case 的人当时就绕开了它，并在源码注释里写明：
+This is not an inference: whoever wrote these cases sidestepped it at the time and said so in source comments:
 
-- `code/cases/blocking/etcd-6873-double-lock/cmd/repro/main.go`：
+- `code/cases/blocking/etcd-6873-double-lock/cmd/repro/main.go`:
   > *"we deliberately do NOT use a `time.After()` watchdog here. A pending timer keeps a goroutine runnable, which would suppress Go's 'all goroutines are asleep' deadlock detector."*
-- `code/cases/blocking/cockroachdb-1cc69980/cmd/buggy/main.go`：
+- `code/cases/blocking/cockroachdb-1cc69980/cmd/buggy/main.go`:
   > *"By default no watchdog is used, so the exit-2 comes straight from the Go runtime's deadlock detector … Pass `-watchdog` to add an 8s fallback that force-exits 2 if the native detector were somehow suppressed (e.g. by a pending timer)."*
 
-### 2.2 但实测证明：去掉 timer 之后，grpc 仍然一条都抓不到
+### 2.2 But measurement shows: remove the timers and grpc still triggers nothing
 
-2026-11-18 在虚拟机上做了对照：`grpc-793` 用 `-test.timeout 0` 裸跑测试二进制（外部 `timeout` 兜底）；`grpc-1459` 额外把探针里的 `context.WithTimeout(10s)` 换成 `context.Background()`，把 Go 层的 timer 全清干净。
+A controlled comparison was run on the VM on 2026-11-18: `grpc-793` ran the test binary bare with `-test.timeout 0`
+(outer `timeout` as a safety net); `grpc-1459` additionally replaced the probe's `context.WithTimeout(10s)` with
+`context.Background()`, clearing every Go-level timer.
 
-| case | 死锁是否成立 | goroutine 数 | 检测器 |
+| case | Does the deadlock hold | Goroutines | Detector |
 |---|---|---|---|
-| grpc-793 | **成立**：`GracefulStop`(server.go:801) 与 `Serve`(server.go:318) 卡在同一把 `Mutex` | 4 | 25s 无报告（SILENT_HANG） |
-| grpc-1459 | **成立**：`grpc.invoke` 卡在 `Mutex.Lock` | 12 | 20s 无报告（SILENT_HANG） |
+| grpc-793 | **holds**: `GracefulStop`(server.go:801) and `Serve`(server.go:318) block on the same `Mutex` | 4 | nothing in 25s (SILENT_HANG) |
+| grpc-1459 | **holds**: `grpc.invoke` blocks in `Mutex.Lock` | 12 | nothing in 20s (SILENT_HANG) |
 
-793 只剩 4 个 goroutine 依然不报，因为剩下那些处在 `chan receive` / `IO wait` / `select` 上——runtime 认为"还可能被唤醒"，加上监听 socket 的 netpoll waiter，条件永远凑不齐。
+793 has only 4 goroutines left and still reports nothing, because the remaining ones sit in `chan receive` / `IO wait`
+/ `select` — the runtime considers them still wakeable — and with the listening socket's netpoll waiter the condition
+is never satisfied.
 
-### 2.3 所以真正的解释是结构性的
+### 2.3 So the real explanation is structural
 
-`minimal` 复现体能 20/20 稳定拿到 `exit=2`，是因为它**故意只留抢锁的两个 goroutine**，其余全砍；真实 server 程序（grpc/etcd/k8s）自带监听 socket、transport 管理协程、keepalive ticker，想让"全体 goroutine 睡死"几乎不可能。
+`minimal` reproduction bodies get a stable `exit=2` in 20/20 runs because they **deliberately keep only the two
+goroutines fighting over the lock** and cut everything else; a real server program (grpc/etcd/k8s) brings its own
+listening socket, transport management goroutines and keepalive tickers, so "every goroutine asleep" is nearly
+impossible to reach.
 
-这就是论文 Table 8 只有 2/21 的机制解释——**不是检测器弱，是判定条件要求整个进程只剩死锁的 goroutine**。报告里应这样写，而不是写成"工具检出率低"。
+That is the mechanism-level explanation for Table 8's 2/21 — **it is not that the detector is weak, it is that the
+criterion requires the whole process to be reduced to the deadlocked goroutines**. The report should say exactly
+that, and not frame it as "the tool has a low detection rate".
 
-**操作结论**：Table 8 必须按 `kind` 分两行报（`minimal` 5/5、`real-repo` 1/6），不能合成 6/13 去跟论文 2/21 比。
+**Operational conclusion**: Table 8 must be reported as two rows by `kind` (`minimal` 5/5, `real-repo` 1/6), never
+merged into 6/13 to be compared against the paper's 2/21.
 
 ---
 
-## 3. 要检测哪些：13 个 blocking 点
+## 3. Which to Test: 13 Blocking Points
 
-按 `repro_summary.csv` 实有的 13 行（11 个目录，其中 `etcd-6873-double-lock` 与 `kubernetes-62464-20697` 各含两个 bug 点）。
+Based on the 13 rows actually present in `repro_summary.csv` (11 directories, of which `etcd-6873-double-lock` and
+`kubernetes-62464-20697` each hold two bug points).
 
-**kind 列是本次新增的关键区分**（按"构建时是否链接真实仓库源码"划分，不是按"跑得多不多"）：
-- `real-repo` = 编译产物里确实含该仓库的源码（官方测试、`third_party/` 快照、或自写 main 链接真库）。检出率可与论文对话。
-- `minimal` = 用 stdlib 手写复刻 bug 的逻辑，不 import 原仓库。它被检出只证明"我们的复现体确实死锁"，**不能**用来论证"Go 能抓到该真实 bug"。两类必须分开报，否则会被问穿。
+**The `kind` column is the key distinction introduced here** (by "whether the build links the real repository's
+source", not by "how many times it was run"):
+- `real-repo` = the build really contains that repository's source (official tests, a `third_party/` snapshot, or a
+  self-written main linking the real library). Its detection rate is comparable with the paper.
+- `minimal` = the bug's logic reimplemented by hand in stdlib, importing nothing from the original repository. Its
+  detection only proves "our reproduction body really deadlocks" and **cannot** support "Go can catch that real
+  bug". The two classes must be reported separately, or the argument falls apart under questioning.
 
-核对结果：13 条 blocking 里 `real-repo` 7 条（`boltdb-392` 走 `third_party/bolt` 真实 v1.3.1、`boltdb-begin-lock-leak`、grpc 五条），`minimal` 6 条（cockroachdb、etcd-6873 ×2、k8s ×2、moby）。
+Check result: of the 13 blocking points, `real-repo` accounts for 7 (`boltdb-392` using the real v1.3.1 in
+`third_party/bolt`, `boltdb-begin-lock-leak`, and the five grpc ones) and `minimal` for 6 (cockroachdb, etcd-6873 ×2,
+k8s ×2, moby).
 
-| # | case | bug 点 | kind | Go | 触发命令 | 现状（2026-11-18 实测） |
+| # | case | Bug point | kind | Go | Trigger command | Status (measured 2026-11-18) |
 |---|---|---|---|---|---|---|
 | 1 | `boltdb-392` | boltdb#392 | real-repo | 1.26.8 | `./bin/repro -mode=buggy` | ✅ DETECTED 10/10 |
-| 2 | `boltdb-begin-lock-leak` | `defdb743c` | real-repo | 1.6.4 | `GOPATH=<gp> go run code/main.go` | ⬜ 未按 detector 口径统计 |
-| 3 | `cockroachdb-1cc69980` | `1cc69980` | minimal | 1.26.8 | `./bin/buggy` | ✅ DETECTED 20/20（rc=2） |
-| 4 | `etcd-6873-double-lock` | etcd#6873（`7618fdd`） | minimal | 1.26.8 | `./bin/repro -bug=etcd6873` | ✅ DETECTED 20/20 |
-| 5 | `etcd-6873-double-lock` | double-lock（`ae062a0`） | minimal | 1.26.8 | `./bin/repro -bug=doublelock` | ✅ DETECTED 20/20 |
-| 6 | `grpc-793` | grpc#793 | real-repo | 1.10.8 | `./t.bin -test.timeout 0` | ❌ **SILENT_HANG**：死锁成立（`GracefulStop` server.go:801 ↔ `Serve` server.go:318 争同一把锁），25s 无报告 |
-| 7 | `grpc-1293` | grpc#1293 | real-repo | 1.10.8 | 同上 | ❌ **OTHER_FAIL**：测试自身 5s 超时断言 FAIL |
-| 8 | `grpc-1424` | grpc#1424 | real-repo | 1.10.8 | 同上 | ❌ **OTHER_FAIL**：断言失败 0.10s |
-| 9 | `grpc-1459` | grpc#1459 | real-repo | 1.10.8 | `./probe.test -test.timeout 0` | ❌ **SILENT_HANG**：死锁成立（`grpc.invoke` 卡 `Mutex.Lock`），12 个 goroutine 存活，20s 无报告 |
-| 10 | `grpc-1850` | grpc#1850 | real-repo | 1.10.8 | 同上 + `-args -only_env=tcp-clear` | ❌ **OTHER_FAIL**：DEADLINE 8/50 |
-| 11 | `kubernetes-62464-20697` | k8s#62464（`double-rlock`） | minimal | 1.26.8 | `./bin/repro -bug=double-rlock` | ✅ DETECTED 20/20 |
-| 12 | `kubernetes-62464-20697` | k8s#20697（`miss-unlock`） | minimal | 1.26.8 | `./bin/repro -bug=miss-unlock` | ✅ DETECTED 20/20 |
-| 13 | `moby-17176` | moby#17176 | minimal | 待核对 | `go run moby17176.go` | ⬜ 未跑；程序自带等锁超时，预期 OTHER_FAIL |
+| 2 | `boltdb-begin-lock-leak` | `defdb743c` | real-repo | 1.6.4 | `GOPATH=<gp> go run code/main.go` | ⬜ not yet measured on the detector's terms |
+| 3 | `cockroachdb-1cc69980` | `1cc69980` | minimal | 1.26.8 | `./bin/buggy` | ✅ DETECTED 20/20 (rc=2) |
+| 4 | `etcd-6873-double-lock` | etcd#6873 (`7618fdd`) | minimal | 1.26.8 | `./bin/repro -bug=etcd6873` | ✅ DETECTED 20/20 |
+| 5 | `etcd-6873-double-lock` | double-lock (`ae062a0`) | minimal | 1.26.8 | `./bin/repro -bug=doublelock` | ✅ DETECTED 20/20 |
+| 6 | `grpc-793` | grpc#793 | real-repo | 1.10.8 | `./t.bin -test.timeout 0` | ❌ **SILENT_HANG**: deadlock holds (`GracefulStop` server.go:801 ↔ `Serve` server.go:318 contending on the same lock), nothing in 25s |
+| 7 | `grpc-1293` | grpc#1293 | real-repo | 1.10.8 | same as above | ❌ **OTHER_FAIL**: the test's own 5s timeout assertion FAILs |
+| 8 | `grpc-1424` | grpc#1424 | real-repo | 1.10.8 | same as above | ❌ **OTHER_FAIL**: assertion failure at 0.10s |
+| 9 | `grpc-1459` | grpc#1459 | real-repo | 1.10.8 | `./probe.test -test.timeout 0` | ❌ **SILENT_HANG**: deadlock holds (`grpc.invoke` stuck in `Mutex.Lock`), 12 goroutines alive, nothing in 20s |
+| 10 | `grpc-1850` | grpc#1850 | real-repo | 1.10.8 | same as above + `-args -only_env=tcp-clear` | ❌ **OTHER_FAIL**: DEADLINE 8/50 |
+| 11 | `kubernetes-62464-20697` | k8s#62464 (`double-rlock`) | minimal | 1.26.8 | `./bin/repro -bug=double-rlock` | ✅ DETECTED 20/20 |
+| 12 | `kubernetes-62464-20697` | k8s#20697 (`miss-unlock`) | minimal | 1.26.8 | `./bin/repro -bug=miss-unlock` | ✅ DETECTED 20/20 |
+| 13 | `moby-17176` | moby#17176 | minimal | to be verified | `go run moby17176.go` | ⬜ not run; the program carries its own lock-wait timeout, expected OTHER_FAIL |
 
-**按 kind 分开的实测结果**（这才是能写进报告的数）：
+**Measured results split by kind** (these are the numbers that can go into the report):
 
-| kind | 条数 | DETECTED | SILENT_HANG | OTHER_FAIL | 未跑 |
+| kind | Points | DETECTED | SILENT_HANG | OTHER_FAIL | Not run |
 |---|---|---|---|---|---|
-| `real-repo` | 7 | **1**（boltdb-392） | 2（grpc-793、1459） | 3（grpc-1293、1424、1850） | 1（boltdb-begin） |
-| `minimal` | 6 | **5**（cockroachdb、etcd×2、k8s×2） | 0 | 0 | 1（moby） |
+| `real-repo` | 7 | **1** (boltdb-392) | 2 (grpc-793, 1459) | 3 (grpc-1293, 1424, 1850) | 1 (boltdb-begin) |
+| `minimal` | 6 | **5** (cockroachdb, etcd×2, k8s×2) | 0 | 0 | 1 (moby) |
 
-`real-repo` 已完成的 6 条里只中 1 条；`minimal` 5 条全中。这个差距不是巧合，见 §2。
+Of the 6 completed `real-repo` points only 1 hits; all 5 measured `minimal` points hit. That gap is no coincidence;
+see §2.
 
 ---
 
-## 4. 要检测哪些：6 个 non-blocking，各跑 100 次
+## 4. Which to Test: the Non-blocking Points, 100 Runs Each
 
-论文口径是"每个 bug 跑 100 次，统计 100 次内是否报告"。现有记录多为 3 次或 20 次，需要补齐或明确声明按 N 次统计并记录首次命中位置。
+The paper's convention is "100 runs per bug, counting whether it reports within those 100". Most existing records are
+3 or 20 runs, so they need topping up, or an explicit declaration that statistics are over N runs with the position
+of the first hit recorded.
 
-| # | case | 竞争形态 | kind | Go | 触发命令 | 实测（2026-11-18） |
+| # | case | Race shape | kind | Go | Trigger command | Measured (2026-11-18) |
 |---|---|---|---|---|---|---|
-| 14 | `boltdb-341` | Close 不等写事务 → use-after-unmap | real-repo | 1.10.8 | 三探针（A 原样 / B 并发 Put / C Close 后 Commit）`go build -race` | ❌ **0/9 检出**（3 探针 × 3 轮）：`munmap` 后的访问不在 TSan 定义域；C 探针 buggy 侧 3/3 SIGSEGV（`bucket.go:692`）。见 `code/cases/non-blocking/boltdb-341/logs/vm-1128/` |
-| 15 | `boltdb-7fb06fee` | 读事务共享 `db.meta` 指针 | real-repo | 1.10.8 | `go test -race -run=TestParallelTransactions$ -count=20` | ❌ **0/20 检出**：目标竞争（`db.meta`）一次都没报；偶发 `testing.(*common).FailNow` 假阳性 |
-| 16 | `etcd-4997` | index 一致性 | minimal | 1.27.3 | `GORACE=halt_on_error=1 ./bin_buggy` | ✅ **100/100**，first_hit=1；竞争点 `ConsistentIndex` ↔ `setConsistentIndex`；fixed 0/20 |
-| 17 | `grpc-1667` | map 并发读写（`mapassign_fast64`） | real-repo | 1.10.8 | `p4_probe.sh ... 10 30 race` | ✅ **10/10**，first_hit=1；fixed 10/10 PASS |
-| 18 | `grpc-1687` | `send on closed channel` | real-repo | 1.10.8 | `go test -race -run=...WriteStatusWrite$` | ❌ **0/3**：3 次全 panic，DATA RACE 报告 0 次（order violation 不在定义域） |
-| 19 | `kubernetes-9926` | capabilities 字段 | minimal | 1.27.3 | `GORACE=halt_on_error=1 ./bin_buggy` | ✅ **100/100**，first_hit=1；竞争点 `Get` ↔ `SetForTests` |
+| 14 | `boltdb-341` | Close does not wait for write transactions → use-after-unmap | real-repo | 1.6.4 | `go run -race code/main.go` | ❌ **0/9 detected** (re-run 2026-11-28, `logs/vm-1128/`): three probes × 3 rounds, no `DATA RACE`; probe C SIGSEGVs 3/3 on the buggy side, fixed side 3/3 normal; lifetime issue outside TSan's domain |
+| 15 | `boltdb-7fb06fee` | Read transaction shares the `db.meta` pointer | real-repo | 1.10.8 | `go test -race -run=TestParallelTransactions$ -count=20` | ❌ **0/20 detected**: the target race (`db.meta`) never reported; occasional false positive in `testing.(*common).FailNow` |
+| 16 | `etcd-4997` | index consistency | minimal | 1.27.3 | `GORACE=halt_on_error=1 ./bin_buggy` | ✅ **100/100**, first_hit=1; race site `ConsistentIndex` ↔ `setConsistentIndex`; fixed 0/20 |
+| 17 | `grpc-1667` | concurrent map read/write (`mapassign_fast64`) | real-repo | 1.10.8 | `p4_probe.sh ... 10 30 race` | ✅ **10/10**, first_hit=1; fixed 10/10 PASS |
+| 18 | `grpc-1687` | `send on closed channel` | real-repo | 1.10.8 | `go test -race -run=...WriteStatusWrite$` | ❌ **0/3**: all 3 runs panic, 0 DATA RACE reports (order violation outside the domain) |
+| 19 | `kubernetes-9926` | capabilities field | minimal | 1.27.3 | `GORACE=halt_on_error=1 ./bin_buggy` | ✅ **100/100**, first_hit=1; race site `Get` ↔ `SetForTests` |
+| 20 | `kubernetes-36377` | invariant holds 10/10; `-race` 100/100 | minimal | 1.27.3 | re-run on the VM 2026-11-25 | ✅ **100/100**, first_hit=1 |
+| 21 | `cockroachdb-17112` | invariant holds 10/10; `-race` 100/100 | minimal | 1.27.3 | re-run on the VM 2026-11-25 | ✅ **100/100**, first_hit=1 |
+| 22 | `moby-28682` | invariant holds 10/10; `-race` 0/100 | minimal | 1.27.3 | re-run on the VM 2026-11-25 | ❌ **0/100**: `select` picks between two ready cases at equal probability and drops the close-stdin send, fully mutex-protected, so no unsynchronised access exists |
 
-**本表 6 条实测 3/6**（real-repo 1/3、minimal 2/2）；**加上 11-25 补跑的 3 条 minimal（2 检出、1 不报）= 全局 `-race` 9 条实测、5 条检出（5/9）**，其中上游源码 4 条只检出 1 条（**1/4**）。real 与 minimal 都算进主数字，跨研究比较只看上游子集。两个未检出各有一个明确机理，不是"工具坏了"：`7fb06fee` 的目标竞争在 20 轮里从未被 TSan 观察到（同时出现测试框架假阳性，说明插桩是生效的）；`grpc-1687` 是 channel 关闭后再发送，属 order violation，TSan 只看 happens-before 数据访问；`boltdb-341` 是 Close 的 `munmap` 与事务 Commit 的生命周期冲突，进程先崩，TSan 既不在定义域也来不及报告。
+**Measured 5/9** (upstream subset 4 measured, 1 detected: `grpc#1667`). Each miss has a concrete mechanism, so this
+is not "the tool is broken": `7fb06fee`'s target race was never observed by TSan across 20 rounds (while test-framework
+false positives appeared, which shows instrumentation was live); `grpc-1687` is a send after the channel closes, an
+order violation, and TSan only looks at happens-before data accesses; `boltdb#341` is a lifetime problem whose crash
+precedes any report; `moby-28682` has no unsynchronised access at all.
 
-这个方向和论文的 `lib 0/2`、`chan 0/1` 完全一致。
+This direction agrees exactly with the paper's `lib 0/2`, `chan 0/1`.
 
 ---
 
-## 5. 现有基建可以直接复用，不用另写脚本
+## 5. Existing Infrastructure Can Be Reused; No New Scripts Needed
 
-| 需求 | 现成的东西 | 用法 |
+| Need | What already exists | How to use it |
 |---|---|---|
-| `-race` + 多次迭代 + RACE 判定 | `code/harness/p4_probe.sh` 的第 8 个参数 | 传 `race`，迭代数传 100：`p4_probe.sh <repo> <fix> . "TestXxx$" <probe_dir> 100 30 race` |
-| deadlock + race + 静默挂起三分类记录 | `code/cases/blocking/boltdb-392/scripts/race_check.sh` | 已产出 `results/race_check.txt`（`exit_code / deadlock_reported / data_race_warnings / silent_hang_until_timeout`），把这一行作为 P5 单条记录的标准格式 |
-| 最小复现程序的 batch 跑 + detector 判定 | `etcd-6873`、`cockroachdb`、`kubernetes-62464` 的 `scripts/run_experiments.sh` | 都已内建 `grep "all goroutines are asleep"` 与 `rc==2` 判定，并输出 CSV |
-| race 双工具链对照 | `etcd-4997`、`kubernetes-9926` 的 `scripts/run_experiments.sh` | 已实现 go1.26.8（主）+ go1.8.7（时代对照），改 `N` 即可 |
+| `-race` + many iterations + RACE verdict | the 8th argument of `code/harness/p4_probe.sh` | pass `race` and 100 for the iteration count: `p4_probe.sh <repo> <fix> . "TestXxx$" <probe_dir> 100 30 race` |
+| Three-way recording of deadlock + race + silent hang | `code/cases/blocking/boltdb-392/scripts/race_check.sh` | already produces `results/race_check.txt` (`exit_code / deadlock_reported / data_race_warnings / silent_hang_until_timeout`); use that line as the standard per-case P5 record |
+| Batch runs of minimal reproduction programs + detector verdict | `scripts/run_experiments.sh` in `etcd-6873`, `cockroachdb`, `kubernetes-62464` | all already build in `grep "all goroutines are asleep"` and the `rc==2` verdict, and emit CSV |
+| Race comparison across dual toolchains | `scripts/run_experiments.sh` in `etcd-4997`, `kubernetes-9926` | already implements go1.26.8 (main) + go1.8.7 (period comparison); just change `N` |
 
-### 5.1 grpc blocking 条目去掉 timer 抑制的跑法
+### 5.1 Running grpc blocking entries with timer suppression removed
 
-不要改 `p4_case.sh`（会影响 P4 已入库结论），用一个临时包装：
+Do not modify `p4_case.sh` (that would disturb conclusions already committed under P4); use a temporary wrapper:
 
 ```bash
-# 复制一份去掉 -timeout 的 harness
+# copy the harness with -timeout stripped
 sed 's/-timeout "${TMO}s"/-timeout 0/' code/harness/p4_case.sh > /tmp/p4_case_notimer.sh
-# 外层用 timeout 兜底，避免真的挂死
+# outer timeout as a safety net so it cannot really hang
 timeout 90 bash /tmp/p4_case_notimer.sh "$REPO" <fix_sha> "TestKeepaliveAwakenDeadlockProbe$" . 1 60
 ```
 
-判据：输出出现 `all goroutines are asleep - deadlock!` 即 DETECTED；若仍是外部 timeout 退出，则记 SILENT_HANG（真正的检测器漏报）。
+Criterion: if the output contains `all goroutines are asleep - deadlock!` it is DETECTED; if it still exits via an
+external timeout, record SILENT_HANG (a genuine detector miss).
 
-**已按此跑过（2026-11-18）**：793、1459 都是 SILENT_HANG，没有转正。这套脚本留在这里是给复现用，不是待验证的假设——结论见 §2.2。
+**This has been run (2026-11-18)**: both 793 and 1459 were SILENT_HANG and did not graduate. The script is kept here
+for re-use, not as an unverified hypothesis — the conclusion is in §2.2.
 
-⚠️ 两个配套注意：
+⚠️ Two accompanying caveats:
 
-1. **harness 不认这个信号**。`p4_case.sh` 的判定链只认 `test timed out` / `ok` / `FAIL`，死锁 panic 会落到 `else` 被记成 `ERROR`。别被 `SUMMARY error=3` 误导——要另跑一次 grep 拿真实结论：
+1. **The harness does not recognise this signal.** `p4_case.sh`'s verdict chain only knows `test timed out` / `ok` /
+   `FAIL`, so a deadlock panic falls into `else` and is recorded as `ERROR`. Do not be misled by `SUMMARY error=3` —
+   run a separate grep for the real conclusion:
 
    ```bash
    for f in /tmp/grpc_buggy_iter*.log; do
      grep -q "all goroutines are asleep - deadlock!" "$f" && echo "$f DETECTED" || echo "$f not-detected"
    done
    ```
-2. **`-timeout 0` 之后挂死就靠外层兜底**（脚本内层是 `timeout $((TMO*3+90))`，外部再套 `timeout 90` 时以外部为准）。跑之前确认 90s 够该用例正常完成，否则会把"慢"误判成"挂"。
+2. **After `-timeout 0`, a hang relies on the outer net** (the script's inner bound is `timeout $((TMO*3+90))`, and
+   when an outer `timeout 90` wraps it the outer one wins). Before running, confirm 90s is enough for the case to
+   finish normally, otherwise "slow" will be misjudged as "hung".
 
-### 5.2 grpc-1667 的 100 次跑法
+### 5.2 Running grpc-1667 for 100 iterations
 
 ```bash
 bash code/harness/p4_probe.sh "$P4_REPO" a62701e4aa1d276bec70311251d62a478404d63f . \
   "TestBalancerSubConnsMapRaceProbe$" code/cases/non-blocking/grpc-1667/probe 100 30 race
 ```
 
-注意 `-race` 有 5~20× 开销，100 次单条可能十几分钟；本机 `go run -race` 报 `0xc0000139`（缺运行时 DLL），**必须在 Linux 虚拟机跑**。
+Note that `-race` costs 5–20×; 100 runs of a single case may take tens of minutes. On this machine `go run -race`
+reports `0xc0000139` (missing runtime DLL), so **it must run on a Linux VM**.
 
 ---
 
-## 6. 进度（2026-11-18 更新）
+## 6. Progress (updated 2026-11-18, with the 11-25 and 11-28 re-runs folded in)
 
-已完成：
+Done:
 
-- ✅ blocking 侧新增实测 4 条：793 / 1293 / 1424 / 1459，全部走裸进程 + `-test.timeout 0`
-- ✅ non-blocking 侧新增实测 5 条：grpc-1667（10/10）、etcd-4997（100/100）、kubernetes-9926（100/100）、boltdb-7fb06fee（0/20）、grpc-1687（0/3）
-- ✅ 虚拟机 `-race` 链路已验证：`go1.10.8 -race` 与 `go1.27.3 -race` 均可用（本机 Windows 不可用）
+- ✅ 4 new measurements on the blocking side: 793 / 1293 / 1424 / 1459, all via a bare process with `-test.timeout 0`
+- ✅ 5 new measurements on the non-blocking side: grpc-1667 (10/10), etcd-4997 (100/100), kubernetes-9926 (100/100), boltdb-7fb06fee (0/20), grpc-1687 (0/3)
+- ✅ the VM's `-race` path verified: both `go1.10.8 -race` and `go1.27.3 -race` work (not on this Windows host)
+- ✅ 3 non-blocking cases re-run on the VM on 11-25 (kubernetes-36377, cockroachdb-17112, moby-28682), and boltdb-341 re-run on 11-28 (0/9)
 
-剩余（按性价比）：
+Remaining (by cost/benefit):
 
-1. **补 `repro_summary.csv` 的 8 个机器可读字段**（`go_version / build_cmd / trigger_cmd / runs / successes / symptom_type / evidence_log / reproduced`）——P5 数据已齐，但不补这几列，脚本仍读不出来，约半小时。
-2. `boltdb-341`（non-blocking，需独立 GOPATH 快照）与 `boltdb-begin-lock-leak`、`moby-17176`（blocking）三条补齐，P5 就满 19/19。
-3. 出表：Table 8 按 kind 分两行、Table 12 一行 6 条并与论文 10/20 做方向对照。
+1. **Fill in the 8 machine-readable fields of `repro_summary.csv`** (`go_version / build_cmd / trigger_cmd / runs /
+   successes / symptom_type / evidence_log / reproduced`) — the P5 data is complete, but without these columns the
+   scripts still cannot read it; about half an hour.
+2. Complete `boltdb-begin-lock-leak` and `moby-17176` (blocking), and P5 reaches 19/19 on the blocking side.
+3. Produce the tables: Table 8 as two rows by kind, Table 12 as one row of 9 with a directional comparison against
+   the paper's 10/20.
 
 ---
 
-## 7. 写报告时必须声明的四件事
+## 7. Four Things the Report Must Declare
 
-1. **分母不同**：我们是 13 / 6，论文是 21 / 20；验收线改写为"在 13 条中检出 x 条，方向一致"，不做比例复现的声明。
-2. **kind 不可混算**：minimal 重实现被 detector 识别，证明的是复现体有效，不是真实 bug 可被检出。实测差距（minimal 5/5 vs real-repo 1/6）正是这条的量化证据。
-3. **两个数不能并排**：`boltdb-392` 的 10/10 是"单条 bug 自身的检出率"，论文 2/21 是"全集合覆盖率"。
-4. **`-race` 有假阳性要剔除**：`boltdb-7fb06fee` 在 Go 1.10.8 下会偶发报 `testing.(*common).FailNow` 之间的竞争——那是测试代码在多个子 goroutine 里调 `t.Fatalf` 导致的，栈里没有 bolt 代码。判定必须看栈是否落在目标函数，只数 `WARNING: DATA RACE` 会把这类污染算进分子。
+1. **Different denominators**: ours are 13 / 9, the paper's 21 / 20. State the acceptance line as "x detected out of
+   13, direction consistent", and make no claim of replicating the ratio.
+2. **Kinds must not be merged**: a minimal reimplementation being recognised by the detector proves the reproduction
+   body is valid, not that the real bug can be detected. The measured gap (minimal 5/5 vs real-repo 1/6) is the
+   quantitative evidence for this.
+3. **Two numbers cannot sit side by side**: `boltdb-392`'s 10/10 is "the detection rate of one bug itself", while the
+   paper's 2/21 is "coverage over the whole set".
+4. **`-race` false positives must be excluded**: under Go 1.10.8, `boltdb-7fb06fee` occasionally reports a race
+   between `testing.(*common).FailNow` calls — caused by test code calling `t.Fatalf` from several child goroutines,
+   with no bolt code in the stack. A verdict must check whether the stack lands in the target function; counting only
+   `WARNING: DATA RACE` would let that contamination into the numerator.
