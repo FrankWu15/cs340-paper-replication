@@ -60,8 +60,8 @@ def collect_origin(data_dir: Path) -> tuple[dict, dict, list[str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data-dir", default="repro/data")
-    ap.add_argument("--report", default="repro/out/bug_table_audit.md")
+    ap.add_argument("--data-dir", default=str(Path(__file__).resolve().parents[2] / "data"))
+    ap.add_argument("--report", default=str(Path(__file__).resolve().parents[2] / "results" / "out" / "bug_table_audit.md"))
     ap.add_argument("--write", action="store_true",
                     help="把 n_patch_commits / is_first_patch 两列写回 bugs_master.csv")
     args = ap.parse_args()

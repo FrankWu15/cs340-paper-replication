@@ -16,7 +16,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPRO = HERE.parent
 PROJECT = REPRO.parent
-LOCK = PROJECT / "repo.lock.tsv"
+LOCK = PROJECT / "data" / "repo.lock.tsv"
+if not LOCK.exists():            # 兼容旧的根级锁文件
+    LOCK = PROJECT / "repo.lock.tsv"
 
 
 def repo_root() -> Path:

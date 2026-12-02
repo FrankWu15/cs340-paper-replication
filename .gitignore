@@ -106,7 +106,6 @@ go-concurrency-bugs-master/
 docx_src/
 
 # Root-level files superseded by code/harness/ and data/repo.lock.tsv
-/Makefile
 /run.sh
 /repo.lock.tsv
 

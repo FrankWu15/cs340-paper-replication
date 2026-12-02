@@ -1,0 +1,42 @@
+MIT License
+
+Copyright (c) 2026 Wu Decheng (1240012684), Zhu Yiming (1240012557),
+Li Zhenwei (1240012318), Xu Ruxuan (1240011357)
+Macau University of Science and Technology, CS340 Research Paper Replication
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Scope note / 适用范围说明
+
+1. The MIT license above covers only the material authored by this group:
+   reproduction drivers, harness scripts, analysis scripts (code/analysis,
+   code/tools), experiment data, figures, and documentation.
+
+2. Upstream source code is NOT redistributed in this repository. The six
+   repositories pinned in data/repo.lock.tsv (boltdb/bolt, etcd-io/etcd,
+   grpc/grpc-go, moby/moby, cockroachdb/cockroach, kubernetes/kubernetes) are
+   cloned locally by code/harness/00_setup_repos.sh and remain under their own
+   licenses (boltdb: MIT; etcd: Apache-2.0; grpc-go: Apache-2.0; moby: Apache-2.0;
+   cockroach: CockroachDB Community License / BSL; kubernetes: Apache-2.0).
+   Anyone re-running this replication must comply with those licenses.
+
+3. The paper "Understanding Real-World Concurrency Bugs in Go" (ASPLOS'19) and
+   its artifact are not redistributed either; see the links in README.md.
