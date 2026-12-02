@@ -473,7 +473,9 @@ Supporting files (not cases): `code/cases/README.md` (per-item owners and sympto
 | `results/data/repro_summary.csv` | machine-readable master table of 33 reproduction records |
 | `results/attempts-11-21/` | negative results for 3 etcd cases (attempted, not reproduced, not counted in the numerator) |
 | `report/appendix/*.md`, `report/figures/*.svg` | six appendices (P0/P1/P2/P4/P6, Table 3, Tables 6–11, gRPC-C comparison) and figures |
-| `docs/{PLACEMENT,MIGRATION,COMPLETION-STATUS,REPRODUCTION-TABLE,PRESENTATION-REQUIREMENTS,BATCH-11-18,BATCH-11-21}.md` | placement rules, relocation cross-reference, item-by-item status of the 19 experiments, 41→24 detail, presentation breakdown, records of the two supplementary batches |
+| `docs/{PLACEMENT,MIGRATION,ENVIRONMENT,COMPLETION-STATUS,P5-CHECKLIST,REPRODUCTION-TABLE,GAP-LIST,REPLICATION-PLAN,PRESENTATION-REQUIREMENTS,BATCH-11-18,BATCH-11-21,BATCH-11-25,BATCH-11-28}.md` | placement rules, relocation cross-reference, environment notes, item-by-item status of the 19 experiments, the P5 checklist, 41→24 detail, gap list, replication plan, presentation breakdown, records of the three batches |
+| `docs/SEMLIII-README.md` | Xu Ruxuan's personal replication guide (4 cases, pinned environment, rerun commands, file-level changes) |
+| `scripts/{00_provision_linux.sh, xu_setup.sh, xu_run.sh, xu_env.sh, xu_environment.lock, xu.Dockerfile, tests/}` | Ubuntu provisioning and Xu Ruxuan's pinned personal environment, runners and script tests |
 
 ### D. Excluded by `.gitignore`, Not Distributed (Not Counted as Changes)
 
