@@ -1,133 +1,166 @@
-# 并发缺陷复现报告：BoltDB 与 gRPC-Go
+# Concurrency Defect Replication Report: BoltDB and gRPC-Go
 
-**复现对象**：《Understanding Real-World Concurrency Bugs in Go》(ASPLOS'19) 公开数据集
-`system-pclub/go-concurrency-bugs` 中的并发缺陷
+**Subject**: concurrency defects from the public dataset `system-pclub/go-concurrency-bugs` accompanying
+*Understanding Real-World Concurrency Bugs in Go* (ASPLOS'19)
 
-**报告范围**：BoltDB 的 2 个缺陷、gRPC-Go 的 2 个缺陷，共 4 个案例。
-其中 BoltDB 案例 01（读事务引用共享 meta 页指针，修复提交 `7fb06fee`）由小组另一成员
-完成并单独提交，本报告不再包含。
-
----
-
-## 1. 概述
-
-本实验从上述数据集中选取 BoltDB 与 gRPC-Go 两个项目的四个并发缺陷，采用**缺陷版本与修复版本同程序对照**的方法进行复现：同一份触发程序（或同一回归测试）分别在缺陷提交（buggy）与修复提交（fixed）上编译运行，要求前者出现可观测故障、后者正常结束。
-
-该方法的作用在于建立因果关系：单独观测到一次崩溃或死锁，不足以说明该现象由目标缺陷引起；只有在同一程序、同一构建条件下，版本差异构成唯一变量时，故障的出现与消失才能归因于该修复提交。
-
-**复现结论**：四个缺陷均获得对照结果成立。其中与提交说明（或论文描述）存在偏差的三处已在第 6 节如实说明。
+**Scope**: 2 defects in BoltDB and 2 in gRPC-Go, 4 cases in total.
+BoltDB case 01 (a read transaction referencing a shared meta page pointer, fix commit `7fb06fee`) was
+completed and submitted separately by another group member and is not included here.
 
 ---
 
-## 2. 复现结果
+## 1. Overview
 
-| 编号 | 应用 | 缺陷 | 类型 | 缺陷版本表现 | 修复版本表现 | 结论 |
+This experiment selects four concurrency defects from the two projects, BoltDB and gRPC-Go, in the above dataset, and
+replicates them with a **buggy-version vs fixed-version, same-program comparison**: the same trigger program (or the
+same regression test) is built and run on the buggy commit and on the fixed commit, requiring the former to show an
+observable failure and the latter to terminate normally.
+
+The value of that method is establishing causality: observing a crash or deadlock once is not enough to show that the
+phenomenon is caused by the target defect; only when the same program and the same build conditions make the version
+difference the sole variable can the appearance and disappearance of the failure be attributed to that fix commit.
+
+**Conclusion**: all four defects yielded a valid comparison. Three deviations from the commit messages (or the paper's
+description) are stated honestly in section 6.
+
+---
+
+## 2. Results
+
+| # | Application | Defect | Type | Buggy version | Fixed version | Conclusion |
 |---|---|---|---|---|---|---|
-| 1 | BoltDB | `Close()` 未等待进行中的写事务 | non-blocking | 关闭耗时 35.92 µs 即返回，随后提交触发空指针崩溃 | 关闭阻塞 55.24 ms 至事务结束，提交成功 | 与预期一致 |
-| 2 | BoltDB | 事务入口错误分支漏解锁 | blocking | `all goroutines are asleep - deadlock!` | 85 ns 返回 `ErrDatabaseNotOpen` | 故障可复现，触发路径与提交说明不同 |
-| 3 | gRPC-Go | `DialContext` 内部协程泄漏，`doneChan` 永不关闭 | blocking（协程泄漏） | 回归测试 FAIL（100 ms 内 `doneChan` 未关闭） | 回归测试 PASS | 契约层面与预期一致，边界见第 6 节 |
-| 4 | gRPC-Go | 并发 `WriteStatus` 越过状态检查，向已关闭通道发送 | non-blocking | 同一测试重复 200 次，3/3 出现 `panic: send on closed channel` | 同条件下 3/3 通过 | 与预期一致，判定依赖重复执行 |
+| 1 | BoltDB | `Close()` does not wait for an in-progress write transaction | non-blocking | close returns in 35.92 µs, then the commit triggers a nil-pointer crash | close blocks 55.24 ms until the transaction ends; commit succeeds | as expected |
+| 2 | BoltDB | a missing unlock in the transaction entry's error branch | blocking | `all goroutines are asleep - deadlock!` | returns `ErrDatabaseNotOpen` in 85 ns | defect reproducible; trigger path differs from the commit message |
+| 3 | gRPC-Go | `DialContext` leaks an internal goroutine and `doneChan` is never closed | blocking (goroutine leak) | regression test FAIL (`doneChan` not closed within 100 ms) | regression test PASS | contract-level behaviour as expected; boundary in section 6 |
+| 4 | gRPC-Go | concurrent `WriteStatus` passes the state check and sends to a closed channel | non-blocking | same test repeated 200 times, 3/3 show `panic: send on closed channel` | 3/3 pass under the same conditions | as expected; verdict depends on repetition |
 
-四个案例的共同特征：均无需专用检测工具即可定位。Go 运行时的死锁检测、panic 栈与测试断言已足以暴露问题，此结论与论文第 7 节一致。
+What all four share: none needs a dedicated detection tool to locate. The Go runtime's deadlock detector, panic
+stacks and test assertions are already enough to expose the problem, which agrees with the paper's section 7.
 
 ---
 
-## 3. 实验环境
+## 3. Environment
 
-### 3.1 BoltDB 部分
+### 3.1 BoltDB Part
 
-| 项目 | 配置 |
+| Item | Configuration |
 |---|---|
-| 操作系统 | WSL2 / Ubuntu 22.04.5 LTS |
-| Go 版本 | go1.6.4 linux/amd64 |
-| 构建方式 | GOPATH 模式 |
-| 硬件 | 12 核 / 11.7 GB |
+| OS | WSL2 / Ubuntu 22.04.5 LTS |
+| Go version | go1.6.4 linux/amd64 |
+| Build mode | GOPATH mode |
+| Hardware | 12 cores / 11.7 GB |
 
-选择 go1.6.4 的依据：两个缺陷分别位于 2014-06、2015-05 两个代码快照，项目早于 Go modules 引入。go1.6（2016-02 发布）是能同时编译上述快照、且在 Linux 平台 `-race` 检测器稳定可用的最低版本。
+Basis for choosing go1.6.4: the two defects sit in the 2014-06 and 2015-05 code snapshots, both older than the
+introduction of Go modules. go1.6 (released 2016-02) is the lowest version that can compile both snapshots and still
+has a stable `-race` detector on Linux.
 
-### 3.2 gRPC-Go 部分
+### 3.2 gRPC-Go Part
 
-| 项目 | 配置 |
+| Item | Configuration |
 |---|---|
-| 操作系统 | WSL2 / Ubuntu 22.04.5 LTS |
-| Go 版本 | go1.22.9 linux/amd64 |
-| 构建方式 | module 模式（临时生成 go.mod） |
-| 依赖固定 | protobuf `1909bc2f`、x/net `1c05540f`、genproto `09f6ed29`、x/text `3bd178b8`（2017-08 时间点） |
+| OS | WSL2 / Ubuntu 22.04.5 LTS |
+| Go version | go1.22.9 linux/amd64 |
+| Build mode | module mode (a temporary go.mod is generated) |
+| Pinned dependencies | protobuf `1909bc2f`, x/net `1c05540f`, genproto `09f6ed29`, x/text `3bd178b8` (2017-08 point in time) |
 
-gRPC-Go 快照同样早于 go.mod 机制，但未沿用 GOPATH 模式，原因有三：该快照依赖 4 个外部仓库，GOPATH 模式下需手工摆放并保证版本互相兼容，出错面更大；最新的 `golang.org/x/net` 已将最低 Go 版本要求提升至 1.26，必须精确指定历史版本，module 模式对此更直接；修复提交自带的回归测试无外部测试框架依赖，module 模式不会引入额外变量。
+The gRPC-Go snapshot likewise predates the go.mod mechanism, but GOPATH mode was not used, for three reasons: the
+snapshot depends on 4 external repositories, which under GOPATH mode must be placed by hand and kept mutually
+compatible, a much larger surface for error; the latest `golang.org/x/net` has raised its minimum Go requirement to
+1.26, so historical versions must be pinned exactly, which module mode does more directly; and the regression test
+that comes with the fix commit has no external test-framework dependency, so module mode adds no extra variable.
 
-此差异属于构建手段不同，不影响前后对照的有效性：缺陷版与修复版使用完全相同的 `go.mod` / `go.sum` / Go 版本，唯一变量是修复提交涉及的那几行代码（案例 3 见 `blocking/grpc-1424/notes/source-diff.txt`，案例 4 见 `non-blocking/grpc-1546/patches/1546.patch`）。
-
----
-
-## 4. 复现方法
-
-每个缺陷按统一流程处理：
-
-```
-① 从数据集提取修复提交哈希
-        ↓
-② 经 GitHub API 查询 parents[0].sha，得到缺陷提交
-        ↓
-③ 两份快照分别建立独立工作区（BoltDB 为 GOPATH 布局，gRPC-Go 为独立 module 目录）
-        ↓
-④ 依据补丁内容推定触发条件，编写触发程序或取修复提交自带的回归测试
-        ↓
-⑤ 同一程序分别在两版本上运行，记录输出
-```
-
-第 ④ 步是流程的核心。触发条件不由试错得出，而由补丁的改动内容反推：补丁在某一错误分支中补充了释放操作，即说明缺陷存在于该分支的资源管理；补丁以 `defer` 补充通道关闭，即说明缺陷源于该通道在异常路径上无人关闭；补丁把状态置位移进临界区，即说明检查与置位之间存在窗口。
-
-判定标准：缺陷版本须出现可观测故障（崩溃、死锁或断言失败之一），修复版本须正常完成。对竞争窗口极窄的缺陷，两侧采用相同的重复次数，以命中次数而非单次结果作判据。
+This difference is one of build mechanism and does not affect the validity of the comparison: the buggy and fixed
+versions use exactly the same `go.mod` / `go.sum` / Go version, and the sole variable is the few lines the fix commit
+touches (case 3 in `blocking/grpc-1424/notes/source-diff.txt`, case 4 in
+`non-blocking/grpc-1546/patches/1546.patch`).
 
 ---
 
-## 5. 缺陷分析与复现过程
+## 4. Method
 
-### 案例 1 · BoltDB `Close()` 未等待进行中的写事务
-
-**缺陷机理。** 缺陷版 `Close()` 仅获取 `metalock`（保护 meta 页）便执行清理：将 `opened` 置为 `false`、清空 `freelist`、解除内存映射并关闭文件。此时仍在执行的写事务于提交阶段访问已被清理的内部状态。修复方式为 `Close()` 额外获取 `rwlock` 与 `mmaplock.RLock`，与写事务互斥。
-
-**触发条件。** 写事务提交前，另一 goroutine 调用 `Close()`。
-
-**实验结果。** 本案例以时序数据作为主要判据，其区分度高于崩溃栈：
+Every defect goes through one uniform flow:
 
 ```
-缺陷版本：Close 于写事务提交前返回，耗时 35.92µs
+① extract the fix commit hash from the dataset
+        ↓
+② query parents[0].sha through the GitHub API to get the buggy commit
+        ↓
+③ set up an independent workspace for each of the two snapshots (GOPATH layout for BoltDB, a standalone module directory for gRPC-Go)
+        ↓
+④ infer the trigger condition from the patch content, then write the trigger program or take the regression test that comes with the fix commit
+        ↓
+⑤ run the same program on both versions and record the output
+```
+
+Step ④ is the core of the flow. The trigger condition is not found by trial and error but inferred from what the patch
+changes: if the patch adds a release operation in an error branch, the defect lies in that branch's resource
+management; if the patch adds a `defer` closing a channel, the defect is that channel never being closed on an
+exception path; if the patch moves the state-flag write inside the critical section, there is a window between check
+and write.
+
+The criterion: the buggy version must show an observable failure (one of crash, deadlock or assertion failure) and the
+fixed version must complete normally. For defects with an extremely narrow race window, both sides use the same
+repetition count, and the number of hits rather than a single result is the criterion.
+
+---
+
+## 5. Defect Analysis and Replication Process
+
+### Case 1 · BoltDB `Close()` does not wait for an in-progress write transaction
+
+**Mechanism.** In the buggy version `Close()` acquires only `metalock` (which guards the meta page) and then tears
+down: sets `opened` to `false`, clears the `freelist`, unmaps memory and closes the file. A still-running write
+transaction then touches already-cleaned internal state at commit time. The fix has `Close()` additionally acquire
+`rwlock` and `mmaplock.RLock`, mutually excluding the write transaction.
+
+**Trigger condition.** Another goroutine calls `Close()` before the write transaction commits.
+
+**Result.** This case uses timing data as the primary criterion; it discriminates better than the crash stack:
+
+```
+buggy version: Close returned before the write transaction committed, 35.92µs
           panic: invalid memory address or nil pointer dereference
           bolt.(*Tx).Commit(...)  tx.go:151
 
-修复版本：Close 阻塞等待写事务结束
-          提交成功，Close 总耗时 55.242242ms
+fixed version: Close blocks waiting for the write transaction to finish
+          commit succeeded, total Close time 55.242242ms
 ```
 
-关闭耗时由 35 µs 增至 55 ms，增加部分即等待写事务完成的时间，直接表明互斥已生效。
+Close time rising from 35 µs to 55 ms, the increase being exactly the wait for the write transaction, shows the
+mutual exclusion is in effect.
 
-**实现说明。** 初次实验假定 `Close()` 等待全部事务，导致修复版本同样崩溃。查阅源码后确认其仅等待写事务，读事务不参与互斥，据此调整触发程序后方获得对照结果。
+**Implementation note.** The first experiment assumed `Close()` waits for all transactions, and the fixed version
+crashed as well. Reading the source confirmed it waits only for write transactions, with read transactions taking no
+part in the exclusion; the trigger was adjusted accordingly and the comparison then held.
 
-### 案例 2 · BoltDB 事务入口错误分支漏解锁
+### Case 2 · BoltDB missing unlock in the transaction entry's error branch
 
-**缺陷机理。** `Close()` 执行后 `db.opened` 为 `false`。事务入口 `beginTx()` 检测到该状态后进入错误分支，返回前仅执行 `mmaplock.RUnlock()`，遗漏 `metalock.Unlock()`。该锁因此被永久占用，后续任何事务操作均在 `metalock.Lock()` 处阻塞。修复方式为将 `metalock` 的获取提前，并在错误分支补充释放操作。
+**Mechanism.** After `Close()` has run, `db.opened` is `false`. The transaction entry `beginTx()` sees that state and
+enters its error branch, where it performs only `mmaplock.RUnlock()` before returning and omits `metalock.Unlock()`.
+The lock is therefore held for good, and any later transaction operation blocks at `metalock.Lock()`. The fix moves the
+`metalock` acquisition earlier and adds the release in the error branch.
 
-该缺陷属于**错误处理路径上的资源泄漏**：正常执行路径不受影响，仅在异常状态下暴露。
+The defect is a **resource leak on an error-handling path**: the normal path is unaffected; it appears only in an
+abnormal state.
 
-**触发条件。** 关闭数据库后再次发起事务。
+**Trigger condition.** Start a transaction again after the database has been closed.
 
-**实验结果。**
+**Result.**
 
 ```
 fatal error: all goroutines are asleep - deadlock!
 github.com/boltdb/bolt.(*DB).beginTx(...)  db.go:349   ← metalock.Lock()
 ```
 
-修复版本输出：`第 2 次 Begin(false) 返回: database not open`。
+The fixed version prints: `2nd Begin(false) returned: database not open`.
 
-归档日志记录的耗时分别为 85 ns（`b3_fixed_closed.log`）与本机复跑的 115 ns。该数值为单次调用读数，
-受调度影响，仅用于说明错误分支立即返回，不作为稳定性能指标。
+The archived logs record 85 ns (`b3_fixed_closed.log`) and 115 ns for the local re-run. Those are single-call readings,
+affected by scheduling, and serve only to show the error branch returns immediately, not as a stable performance
+metric.
 
-### 案例 3 · gRPC-Go `DialContext` 内部协程泄漏，`doneChan` 永不关闭
+### Case 3 · gRPC-Go `DialContext` leaks an internal goroutine, `doneChan` never closed
 
-**缺陷机理。** `DialContext` 在阻塞模式下的实现如下（`clientconn.go`）：
+**Mechanism.** `DialContext`'s blocking-mode implementation (`clientconn.go`) is:
 
 ```go
 if cc.dopts.block {
@@ -137,61 +170,88 @@ if cc.dopts.block {
 }
 ```
 
-`doneChan` 的关闭责任落在 `lbWatcher` 内。缺陷版中，关闭动作只出现在一条路径上：只有在成功建立第一条连接之后才关闭 `doneChan`，且该关闭动作位于 `for addrs := range cc.dopts.balancer.Notify()` 循环体内部。当 balancer 在任何地址送达之前关闭 `Notify` 通道时，`for range` 立即结束，`lbWatcher` 直接返回，`doneChan` 无人关闭。
+Responsibility for closing `doneChan` falls inside `lbWatcher`. In the buggy version the close appears on only one path:
+`doneChan` is closed only after the first connection is successfully established, and that close sits inside the body
+of `for addrs := range cc.dopts.balancer.Notify()`. When the balancer closes the `Notify` channel before delivering any
+address, the `for range` ends immediately, `lbWatcher` returns, and nobody closes `doneChan`.
 
-需要区分三个对象：`lbWatcher` 协程本身正常退出，并未泄漏；泄漏的是 `DialContext` 内部启动的匿名协程，它在 `<-doneChan` 上永久阻塞；外层 `DialContext` 因为还有 `select { case <-ctx.Done(): ... }`，在调用方设置了 deadline 时会超时返回。因此实际后果是**每次超时调用泄漏一个协程**，而不是调用方一定被永久挂死；只有未设 deadline 的阻塞调用才会一直等下去。
+Three objects must be distinguished: the `lbWatcher` goroutine itself exits normally and does not leak; what leaks is
+the anonymous goroutine `DialContext` starts internally, which blocks forever on `<-doneChan`; and the outer
+`DialContext`, having `select { case <-ctx.Done(): ... }`, returns on timeout when the caller set a deadline. The actual
+consequence is therefore **one goroutine leaked per timed-out call**, not the caller necessarily hanging forever; only a
+blocking call with no deadline waits indefinitely.
 
-**修复方式。** 在 `lbWatcher` 入口补充 `defer` 关闭 `doneChan`（`if doneChan != nil` 判断用于避免与正常路径重复关闭）。
+**Fix.** Add a `defer` closing `doneChan` at the entry of `lbWatcher` (the `if doneChan != nil` check avoids double
+closing against the normal path).
 
-**触发条件。** ① `ClientConn` 启用阻塞模式；② balancer 提供非 `nil` 的 `Notify()` 通道；③ 该通道在返回任何地址之前被关闭。三项条件与网络环境无关，不依赖服务端、端口或时序，因此本案例的判定是确定性的。
+**Trigger condition.** ① `ClientConn` in blocking mode; ② the balancer provides a non-`nil` `Notify()` channel;
+③ that channel is closed before any address is delivered. All three are independent of the network environment and
+depend on no server, port or timing, so this case's verdict is deterministic.
 
-**实验结果。**
+**Result.**
 
 ```
-缺陷版 39c8c386：
+buggy 39c8c386:
 --- FAIL: TestClientLBWatcherWithClosedBalancer (0.10s)
     clientconn_test.go:390: lbWatcher with closed balancer didn't close doneChan after 100ms
 
-修复版 4e56696c：
+fixed 4e56696c:
 --- PASS: TestClientLBWatcherWithClosedBalancer (0.00s)
 ok  	google.golang.org/grpc	0.003s
 ```
 
-缺陷版耗时 0.10s 正是测试等待 `doneChan` 的超时上限；修复版 0.00s 说明通道在 `lbWatcher` 返回时立即被关闭。
+The buggy version's 0.10s is exactly the test's timeout for waiting on `doneChan`; the fixed version's 0.00s shows the
+channel is closed as soon as `lbWatcher` returns.
 
-**对照的可靠性。** 对两版本源码做全目录比对，差异仅涉及 `clientconn.go`（上述 9 行 `defer`）与 `clientconn_test.go`（新增的 16 行测试函数）两个文件，其余源码完全一致，排除了构建方式或依赖差异导致结果不同的可能。
+**Reliability of the comparison.** A full-tree diff of the two versions' sources shows differences only in
+`clientconn.go` (the 9 `defer` lines above) and `clientconn_test.go` (the 16-line test function added); all other source
+is identical, ruling out build or dependency differences as the cause.
 
-**直接观测（2026-11-19 补充实验）。** 官方测试直接调用 `cc.lbWatcher(doneChan)`，验证的是通知契约，并未测量调用方返回后是否真有协程残留。为此另写一份探针（`code/cases/blocking/grpc-1424/probe/xu_dialcontext_leak_test.go`，两侧同一份、产品代码不改），走真实 `DialContext` 路径直接计数。
+**Direct observation (supplementary experiment, 2026-11-19).** The official test calls `cc.lbWatcher(doneChan)`
+directly, so it verifies the notification contract and does not measure whether a goroutine really remains after the
+caller returns. A separate probe was therefore written
+(`code/cases/blocking/grpc-1424/probe/xu_dialcontext_leak_test.go`, identical on both sides, no product code changed)
+that goes through the real `DialContext` path and counts directly.
 
-探针不调用任何内部函数，只用公开 API：实现一个不发布任何地址的 `Balancer`（`Notify()` 返回非 `nil` 通道，`Close()` 幂等关闭），用 `WithBlock()` + `WithBalancer()` 发起阻塞调用；`lbWatcher` 第二次调用 `Notify()`（即进入 `for range`）被视为已进入目标路径，随后轮询确认匿名协程已停在 `<-doneChan`，再取消 context 或等待 deadline 到期。取消后 `DialContext` 的 `defer` 调用 `cc.Close()`，进而 `balancer.Close()`，与真实关闭路径一致。每次调用返回后设 200 ms 观察窗口，按 0 / 50 / 100 / 200 ms 四点采样完整 goroutine dump。
+The probe calls no internal function and uses only the public API: it implements a `Balancer` that publishes no
+address (`Notify()` returns a non-`nil` channel, `Close()` closes idempotently) and issues a blocking call with
+`WithBlock()` + `WithBalancer()`; `lbWatcher`'s second `Notify()` call (i.e. entering the `for range`) is taken as
+reaching the target path, after which it polls to confirm the anonymous goroutine has settled on `<-doneChan`, then
+cancels the context or waits for the deadline. After cancellation, `DialContext`'s `defer` calls `cc.Close()` and in
+turn `balancer.Close()`, matching the real shutdown path. After each call returns it sets a 200 ms observation window
+and samples the full goroutine dump at 0 / 50 / 100 / 200 ms.
 
-时间顺序（缺陷版，`context-cancel`，N=1，单位 ms，相对进程内测试起点）：
+Timeline (buggy version, `context-cancel`, N=1, in ms, relative to the in-process test start):
 
-| 时刻 | 事件 |
+| Time | Event |
 |---|---|
 | 3.27 | `balancer.Start` |
-| 3.29 | `Notify #1`（`DialContext` 自身）与 `Notify #2`（`lbWatcher` 进入 `for range`） |
-| 4.31 | 探针确认 1 个协程停在 `clientconn.go:409` |
-| 9.15 | 取消 context |
-| 9.16 | `balancer.Close`（`DialContext` 的 `defer` → `cc.Close()`） |
-| 9.20 | `DialContext` 返回 `context canceled`，该协程仍在 409 |
-| 209.20 | 观察窗口结束，仍在 409 |
+| 3.29 | `Notify #1` (`DialContext` itself) and `Notify #2` (`lbWatcher` entering the `for range`) |
+| 4.31 | the probe confirms 1 goroutine parked at `clientconn.go:409` |
+| 9.15 | context cancelled |
+| 9.16 | `balancer.Close` (`DialContext`'s `defer` → `cc.Close()`) |
+| 9.20 | `DialContext` returns `context canceled`; the goroutine is still at 409 |
+| 209.20 | observation window ends; still at 409 |
 
-也就是说：调用已返回、balancer 已关闭、`lbWatcher` 已退出（dump 中 `lbWatcher` 栈数为 0），只有 `DialContext` 内部那个匿名协程留在 `<-doneChan` 上。
+That is: the call has returned, the balancer is closed, `lbWatcher` has exited (the dump shows 0 `lbWatcher` frames),
+and only the anonymous goroutine inside `DialContext` remains on `<-doneChan`.
 
-| 触发方式 | N | 侧 | 每进程目标残留栈（3 轮） | goroutine 总数 |
+| Trigger mode | N | Side | Target residual stacks per process (3 rounds) | Total goroutines |
 |---|---|---|---|---|
-| `context-cancel` | 1 | 缺陷版 | 1 / 1 / 1 | 2 → 3 |
-| `context-cancel` | 1 | 修复版 | 0 / 0 / 0 | 2 → 2 |
-| `context-cancel` | 10 | 缺陷版 | 10 / 10 / 10 | 2 → 12 |
-| `context-cancel` | 10 | 修复版 | 0 / 0 / 0 | 2 → 2 |
-| `context-deadline` | 1 | 缺陷版 | 1 / 1 / 1 | 2 → 3 |
-| `context-deadline` | 1 | 修复版 | 0 / 0 / 0 | 2 → 2 |
-| 非阻塞对照（两侧） | 1、10 | 两版 | 0（全部 12 个进程） | 2 → 2 |
+| `context-cancel` | 1 | buggy | 1 / 1 / 1 | 2 → 3 |
+| `context-cancel` | 1 | fixed | 0 / 0 / 0 | 2 → 2 |
+| `context-cancel` | 10 | buggy | 10 / 10 / 10 | 2 → 12 |
+| `context-cancel` | 10 | fixed | 0 / 0 / 0 | 2 → 2 |
+| `context-deadline` | 1 | buggy | 1 / 1 / 1 | 2 → 3 |
+| `context-deadline` | 1 | fixed | 0 / 0 / 0 | 2 → 2 |
+| non-blocking control (both sides) | 1, 10 | both | 0 (all 12 processes) | 2 → 2 |
 
-缺陷版 N=10 的逐调用残留数为 1、2、…、10，与调用次数一一对应；修复版每次都是「触发前 1 → 窗口结束 0」，说明 `defer` 在 `Notify` 关闭后立即关闭了 `doneChan`。非阻塞对照（不加 `WithBlock`、返回后主动 `Close`）两侧均为 0，排除了探针自身的协程或 balancer 清理逻辑造成的假象。
+The buggy version's per-call residuals at N=10 are 1, 2, …, 10, in one-to-one correspondence with the number of calls;
+the fixed version always shows "1 before the trigger → 0 at window end", showing the `defer` closes `doneChan` as soon
+as `Notify` closes. The non-blocking control (no `WithBlock`, actively `Close` after return) is 0 on both sides,
+ruling out artefacts from the probe's own goroutines or from balancer cleanup logic.
 
-运行时定位到的栈形如（缺陷版，N=10 的第 10 次调用后）：
+The stack located at runtime looks like this (buggy version, after the 10th call at N=10):
 
 ```
 goroutine 21 [chan receive]:
@@ -201,138 +261,162 @@ created by google.golang.org/grpc.DialContext in goroutine 13
 	clientconn.go:386 +0x865
 ```
 
-函数名取编译器生成的 `DialContext.func3`，匹配条件只依赖源码行号 409 与 `DialContext.func` 前缀，不预设闭包编号。共 30 个独立进程（2 版本 ×（cancel 2 档 + noblock 2 档 + deadline 1 档）× 3 轮），原始 dump、逐调用计数与汇总分别见 `logs/xu/leak-observation/` 与 `results/xu/leak-observation/summary.csv`。
+The function name takes the compiler-generated `DialContext.func3`; the match depends only on source line 409 and the
+`DialContext.func` prefix, with no closure index assumed. There are 30 independent processes (2 versions × (2 cancel
+levels + 2 noblock levels + 1 deadline level) × 3 rounds); raw dumps, per-call counts and the summary are in
+`logs/xu/leak-observation/` and `results/xu/leak-observation/summary.csv`.
 
-由此可以确认：官方测试证明的是「`doneChan` 在 `Notify` 提前关闭时是否被关闭」这一契约，本实验证明的是该契约被破坏后**调用方返回后确实每次留下一个阻塞协程**，两者层级不同、互不替代。
+It can therefore be confirmed: the official test proves the contract "is `doneChan` closed when `Notify` closes
+early?", while this experiment proves that once that contract is broken, **the caller genuinely leaves one blocked
+goroutine behind on every return**. The two are at different levels and do not substitute for each other.
 
-### 案例 4 · gRPC-Go 并发 `WriteStatus` 向已关闭的 `writes` 通道发送
+### Case 4 · gRPC-Go concurrent `WriteStatus` sending to a closed `writes` channel
 
-**缺陷机理。** handler transport 的 `WriteStatus` 用一把互斥锁保护 `streamDone` 的检查，但检查完立即释放锁，发送、关闭通道与置位分三步完成：
+**Mechanism.** The handler transport's `WriteStatus` guards the `streamDone` check with one mutex, but releases the lock
+immediately after checking, and then sends, closes the channel and sets the flag in three separate steps:
 
 ```go
 ht.mu.Lock()
 if ht.streamDone { ht.mu.Unlock(); return nil }
-ht.mu.Unlock()                 // 锁在这里释放
-err := ht.do(func() { ... })   // 向 ht.writes 发送闭包
-close(ht.writes)               // 关闭通道
+ht.mu.Unlock()                 // the lock is released here
+err := ht.do(func() { ... })   // send the closure to ht.writes
+close(ht.writes)               // close the channel
 ht.mu.Lock()
-ht.streamDone = true           // 最后才置位
+ht.streamDone = true           // the flag is set last
 ht.mu.Unlock()
 ```
 
-`streamDone` 要等通道关闭之后才为真，这段窗口内其它 goroutine 仍会通过检查，随后向已关闭的 `writes` 发送，触发 `panic: send on closed channel`；若两个调用几乎同时走到关闭，也可能报 `close of closed channel`。
+`streamDone` only becomes true after the channel is closed, so during that window other goroutines still pass the check
+and then send to the closed `writes`, triggering `panic: send on closed channel`; if two calls reach the close almost
+simultaneously, `close of closed channel` is also possible.
 
-**修复方式。** 把 `streamDone = true` 移入同一临界区，删掉末尾的置位。后续调用拿锁时即看到 `true`，不会再进入发送与关闭。
+**Fix.** Move `streamDone = true` into the same critical section and delete the trailing write. Later calls see `true`
+when they take the lock and never enter the send and close.
 
-**触发条件。** 多个 goroutine 并发结束同一条流，同时调用 `WriteStatus`。官方回归测试 `TestHandlerTransport_HandleStreams_MultiWriteStatus` 用 5 个 goroutine 构造这一条件。
+**Trigger condition.** Several goroutines end the same stream concurrently and call `WriteStatus` at once. The
+official regression test `TestHandlerTransport_HandleStreams_MultiWriteStatus` constructs this condition with 5
+goroutines.
 
-**实验结果。** 竞争窗口很窄，单次执行几乎不触发：两侧各 20 次 `-count=1` 全部通过（记录见
-`code/cases/non-blocking/grpc-1546/logs/neg_count1.txt`）。将同一测试在单进程内重复 200 次后，对照成立：
+**Result.** The race window is very narrow and a single run almost never triggers it: 20 × `-count=1` passed on
+both sides (records in `code/cases/non-blocking/grpc-1546/logs/neg_count1.txt`). Repeating the same test 200 times
+within a single process makes the comparison hold:
 
-| 侧 | iter1–3 | 汇总 |
+| Side | iter1–3 | Summary |
 |---|---|---|
-| 缺陷版 `cf79c849` | FAIL ×3 | 3/3 `panic: send on closed channel` |
-| 修复版 `22c3f92f` | PASS ×3 | 3/3 PASS |
+| buggy `cf79c849` | FAIL ×3 | 3/3 `panic: send on closed channel` |
+| fixed `22c3f92f` | PASS ×3 | 3/3 PASS |
 
-三轮崩溃分别出现在第 14、33、4 次重复。`200` 是选定的重复预算，不是触发保证：另做一次独立复测
-（同一官方源码、`GOPROXY=off`、每轮上限 200 次）三轮中两轮命中（第 8、101 次），一轮跑满 200 次未触发。
-因此该案例的结论是「同一测试、同一重复次数下两侧按轮对照可观测到差异」，既不是「一次运行必崩」，
-也不能把某一轮必中当作判据。
-
----
-
-## 6. 与提交说明的差异
-
-以下三处差异需如实说明。
-
-### 差异一：案例 2 的 remap 死锁路径不可触发
-
-修复提交的说明为 "Fix deadlock on remmap"。据此设计的压力测试（4 个读事务持续持锁，写事务连续写入 256 KB 数据以迫使数据库越过映射阈值，8 秒内完成 800 余次写入）在缺陷版本与修复版本上均未出现阻塞。
-
-源码分析表明：该快照中 `db.mmap()` 仅获取 `mmaplock`，而写事务持有的 `metalock` 在 `beginRWTx` 返回前即已释放，提交与内存分配阶段并不持有该锁。因此两个方向的循环等待无法成立。
-
-该修复提交实际修正多处问题，本快照中可确定性触发的是**错误分支漏解锁**一处。报告按实际复现结果记录，未沿用提交说明中的表述。
-
-### 差异二：案例 3 的官方测试验证通知契约，协程残留由补充探针直接观测
-
-本案例的官方测试直接调用 `cc.lbWatcher(doneChan)`，并未经过完整的 `DialContext`，因此它验证的是通知契约（`doneChan` 是否被关闭），而不是协程数量。外层 `DialContext` 在调用方设置 deadline 时会返回 `context deadline exceeded`，所以「协程泄漏」与「调用方永久阻塞」不能混为一谈。
-
-初版报告只凭代码路径分析推断「内部匿名协程永久阻塞在 `<-doneChan`」。2026-11-19 补充的探针走真实 `DialContext`，用 goroutine dump 直接定位到停在该行的协程：缺陷版每次调用残留 1 个、N=10 时累积到 10 个，修复版在同样输入与窗口内为 0。因此现在这一结论有实测支撑；但官方测试本身仍是契约测试，两者的结论层级不同。
-
-### 差异三：案例 4 的官方测试单次执行不足以判定
-
-案例 4 的回归测试由修复提交自带，但其竞争窗口极窄：在本机，`-count=1` 时缺陷版 20 次全部通过，
-需要把同一测试在同一进程内重复上百次才容易观测到 panic（实测落在第 4 至 128 次重复不等）。
-因此本案例的判定口径是「同一测试、同一重复次数下两侧比较」，
-而不是「跑一次看是否崩溃」。这一点也是该缺陷值得记录的原因：测试本身存在，但按常规方式执行会漏判。
+The three crashes appeared at repetitions 14, 33 and 4 respectively. `200` is a chosen repetition budget, not a
+guarantee of triggering: an independent re-test (same official source, `GOPROXY=off`, 200 per round) hit in two of
+three rounds (repetitions 8 and 101) and one round ran all 200 without triggering. The case's conclusion is therefore
+"under the same test and the same repetition count, a round-by-round comparison across the two sides observes a
+difference", neither "one run must crash" nor taking a single round's hit as the criterion.
 
 ---
 
-## 7. 局限性
+## 6. Deviations from the Commit Messages
 
-- 仅覆盖 4 个缺陷（BoltDB 2 个、gRPC-Go 2 个），结论不具统计意义，仅验证方法可行性；
-- 论文统计 171 个缺陷（blocking 85、non-blocking 86），公开数据集中有修复提交可查的条目为 169 条；
-  本报告不对这些条目作「均可运行」的承诺，实际可复现性受代码年代、工具链与外部依赖影响；
-- 论文表格统计 BoltDB 共 5 个缺陷，其中 `boltdb#392` 与 `boltdb#240` 未提供可用的修复提交对照，
-  本报告未纳入；
-- BoltDB 部分使用 go1.6.4，与缺陷发生时的 Go 版本（1.2 / 1.4）存在差异；gRPC-Go 部分使用 go1.22.9
-  编译 2017 年代码，均非缺陷发生时的原生版本；
-- 案例 1、2 为单次运行，未作重复性统计；案例 3 采用修复提交自带的回归测试，属于以官方测试验证
-  官方修复，独立性弱于案例 1 的自编触发程序；案例 4 同样使用官方测试，但通过固定重复次数提高了
-  判定的稳定性，并保留了单次执行不触发的负结果；
-- 案例 3 的协程残留已由补充探针在 30 个独立进程上直接观测，但探针只覆盖「balancer 在任何地址送达前
-  关闭 `Notify`」这一条路径，且运行在本机单一环境（Go 1.22.9 / WSL2），不能据此推断线上系统的全部
-  触发路径与泄漏规模。
+Three deviations must be stated honestly.
+
+### Deviation 1: case 2's remap deadlock path cannot be triggered
+
+The fix commit's message is "Fix deadlock on remmap". A stress test designed from that (4 read transactions holding
+locks continuously while a write transaction writes 256 KB repeatedly to push the database past the mapping threshold,
+completing over 800 writes within 8 seconds) blocked on neither the buggy nor the fixed version.
+
+Source analysis shows that in this snapshot `db.mmap()` acquires only `mmaplock`, while the `metalock` a write
+transaction holds is already released before `beginRWTx` returns — it is not held during commit or allocation. The
+circular wait in either direction therefore cannot exist.
+
+The fix commit actually corrects several problems; the one deterministically triggerable in this snapshot is the
+**missing unlock in the error branch**. The report records the actual replication result and does not repeat the
+commit message's wording.
+
+### Deviation 2: case 3's official test verifies the notification contract; goroutine residue is observed directly by the supplementary probe
+
+This case's official test calls `cc.lbWatcher(doneChan)` directly, without going through the whole `DialContext`, so
+what it verifies is the notification contract (whether `doneChan` is closed), not the goroutine count. The outer
+`DialContext` returns `context deadline exceeded` when the caller sets a deadline, so "goroutine leak" and "caller
+blocked forever" must not be conflated.
+
+The first version of the report inferred "the internal anonymous goroutine blocks forever on `<-doneChan`" from code
+path analysis alone. The probe added on 2026-11-19 goes through the real `DialContext` and uses a goroutine dump to
+locate the goroutine parked on that line directly: the buggy version leaves 1 per call, accumulating to 10 at N=10,
+while the fixed version shows 0 under the same inputs and window. The conclusion now has measurement behind it; but the
+official test is still a contract test, and the two conclusions sit at different levels.
+
+### Deviation 3: case 4's official test cannot be judged from a single run
+
+Case 4's regression test comes with the fix commit, but its race window is extremely narrow: locally, with
+`-count=1` the buggy version passed all 20 times, and the panic only becomes easy to observe after repeating the same
+test hundreds of times within one process (measured anywhere from repetition 4 to 128).
+The case's criterion is therefore "compare the two sides under the same test and the same repetition count",
+not "run once and see whether it crashes". This is also why the defect is worth recording: the test exists, but
+executing it conventionally would miss it.
 
 ---
 
-## 8. 复现步骤
+## 7. Limitations
 
-### 8.1 BoltDB（需 Linux/WSL2 + Go 1.6.4）
+- Covers only 4 defects (2 in BoltDB, 2 in gRPC-Go); the conclusions carry no statistical weight and only demonstrate method feasibility;
+- The paper counts 171 defects (blocking 85, non-blocking 86), and the public dataset has 169 entries with a traceable fix commit; this report makes no promise that all of them run — actual reproducibility depends on code age, toolchain and external dependencies;
+- The paper's tables count 5 defects in BoltDB, of which `boltdb#392` and `boltdb#240` provide no usable fix-commit comparison, so this report excludes them;
+- The BoltDB part uses go1.6.4, differing from the Go versions at the time the defects occurred (1.2 / 1.4); the gRPC-Go part compiles 2017-era code with go1.22.9 — neither is the native version of the time;
+- Cases 1 and 2 are single runs without repetition statistics; case 3 uses the regression test that comes with the fix commit, i.e. verifying an official fix with an official test, weaker in independence than case 1's self-written trigger program; case 4 also uses the official test but improves verdict stability with a fixed repetition count and keeps the negative result that a single run does not trigger;
+- Case 3's goroutine residue has been directly observed by the supplementary probe on 30 independent processes, but the probe covers only the path "the balancer closes `Notify` before any address is delivered" and runs in one local environment (Go 1.22.9 / WSL2); it cannot be used to infer all trigger paths or leak magnitudes in production systems.
+
+---
+
+## 8. Reproduction Steps
+
+### 8.1 BoltDB (needs Linux/WSL2 + Go 1.6.4)
 
 ```bash
 cd code/harness
-bash xu_boltdb_setup.sh          # 下载 4 份源码快照（2 个缺陷 × buggy/fixed）
+bash xu_boltdb_setup.sh          # download the 4 source snapshots (2 defects × buggy/fixed)
 
-bash xu_boltdb_run.sh 02 buggy   # 预期：Close 立即返回并触发提交崩溃
-bash xu_boltdb_run.sh 02 fixed   # 预期：Close 阻塞约 55ms 后提交成功
-bash xu_boltdb_run.sh 03 buggy   # 预期：deadlock
-bash xu_boltdb_run.sh 03 fixed   # 预期：正常返回错误
+bash xu_boltdb_run.sh 02 buggy   # expected: Close returns immediately and the commit crashes
+bash xu_boltdb_run.sh 02 fixed   # expected: Close blocks ~55ms then the commit succeeds
+bash xu_boltdb_run.sh 03 buggy   # expected: deadlock
+bash xu_boltdb_run.sh 03 fixed   # expected: returns an error normally
 ```
 
-运行需 Go 1.6.4，默认路径 `/usr/local/go-versions/go1.6.4`，可通过 `GOROOT=...` 覆盖；
-工作目录默认 `code/harness/_work`，可通过 `WORK=...` 覆盖。触发程序取自
-`code/cases/non-blocking/boltdb-341/code/main.go` 与
-`code/cases/blocking/boltdb-begin-lock-leak/code/main.go`。
+Running needs Go 1.6.4, default path `/usr/local/go-versions/go1.6.4`, overridable with `GOROOT=...`;
+the working directory defaults to `code/harness/_work`, overridable with `WORK=...`. The trigger programs come from
+`code/cases/non-blocking/boltdb-341/code/main.go` and
+`code/cases/blocking/boltdb-begin-lock-leak/code/main.go`.
 
-### 8.2 gRPC-Go（个人 module 入口 / 组内公共驱动）
+### 8.2 gRPC-Go (personal module entry / the team's shared driver)
 
-案例 3 与案例 4 都能在 Go 1.22.9 + module 下复跑，源码按提交号自动下载：
+Cases 3 and 4 both re-run under Go 1.22.9 + module, with sources downloaded automatically by commit:
 
 ```bash
-# 案例 3：DialContext 协程泄漏（官方回归测试）
+# case 3: DialContext goroutine leak (official regression test)
 bash code/cases/blocking/grpc-1424/code/xu-run-1229.sh 3 60
 
-# 案例 3：真实 DialContext 路径的协程残留观测（本报告 5 节补充实验）
+# case 3: goroutine residue observation on the real DialContext path (section 5's supplementary experiment)
 bash code/cases/blocking/grpc-1424/code/xu-observe-leak.sh
 
-# 案例 4：并发 WriteStatus
+# case 4: concurrent WriteStatus
 bash code/cases/non-blocking/grpc-1546/run.sh 200 3
 ```
 
-两个脚本都会下载两侧官方源码、核对关键文件 sha256、补齐测试文件后才开跑，退出码统一为
-`0` 对照成立 / `2` buggy 未复现 / `3` fixed 未通过 / `4` 源码或环境问题。
-案例 3 的归档输出在 `code/cases/blocking/grpc-1424/logs/xu/1229/`：buggy 3/3 `FAIL(assert)`、fixed 3/3 `PASS`。
+Both scripts download the official sources for both sides, check the key files' sha256 and fill in the test files
+before running; exit codes are uniformly `0` comparison holds / `2` buggy not reproduced / `3` fixed failed / `4`
+source or environment problem.
+Case 3's archived output is in `code/cases/blocking/grpc-1424/logs/xu/1229/`: buggy 3/3 `FAIL(assert)`, fixed 3/3 `PASS`.
 
-`xu-observe-leak.sh` 先在专用源码目录 `$HOME/grpc1424-leak/` 里做同样的准备，再复制探针跑完整矩阵
-（30 个独立进程，约 3 分钟），输出到 `logs/xu/leak-observation/` 与
-`results/xu/leak-observation/summary.csv`。它会拒绝覆盖已有归档，确需重跑加 `XU_OBS_FORCE=1`；
-判定同时要求归档记录与矩阵定义逐条对齐（默认 30 条，不缺、不多、不重复）、缺陷版残留 = N、
-修复版为 0、非阻塞对照为 0、每次调用都已返回，任一项不满足即非 0 退出
-（`2` 未观测到 / `3` 修复版或对照有残留 / `4` 环境问题、调用未返回或归档不完整），
-不把异常运行或残缺记录算作成立。
+`xu-observe-leak.sh` first does the same preparation in a dedicated source directory `$HOME/grpc1424-leak/`, then copies
+the probe and runs the full matrix (30 independent processes, about 3 minutes), writing to
+`logs/xu/leak-observation/` and `results/xu/leak-observation/summary.csv`. It refuses to overwrite existing archives;
+add `XU_OBS_FORCE=1` if you really need to re-run. The verdict also requires the archive records to match the matrix
+definition item by item (30 by default, none missing, none extra, none duplicated), the buggy residual = N, the fixed
+side 0, the non-blocking control 0, and every call returned; failing any one of these exits non-zero
+(`2` not observed / `3` residual on the fixed side or the control / `4` environment problem, call not returned, or
+incomplete archive), and anomalous runs or incomplete records are never counted as success.
 
-案例 3 另有一条组内交叉验证路径：`code/cases/blocking/grpc-1424/run.sh` 调用公共驱动 `p4_case.sh`，
-走 Go 1.10.8 + `GOPATH`。该驱动写死 `GOROOT=/usr/local/go1.10.8`，归档日志的 `env.txt` 记录
-`uname=Linux 4.15.0-213-generic`，说明那份结果产自 1.10.8 环境；本机 WSL 的同一版本装在
-`/usr/local/go-versions/go1.10.8`，所以本机复跑走上面那条 module 入口，公共驱动保持原样不动。
+Case 3 has another intra-team cross-validation path: `code/cases/blocking/grpc-1424/run.sh` calls the shared driver
+`p4_case.sh`, going through Go 1.10.8 + `GOPATH`. That driver hard-codes `GOROOT=/usr/local/go1.10.8`, and the archived
+log's `env.txt` records `uname=Linux 4.15.0-213-generic`, showing that result was produced in a 1.10.8 environment;
+this machine's WSL has the same version installed at `/usr/local/go-versions/go1.10.8`, so local re-runs go through the
+module entry above, leaving the shared driver untouched.
