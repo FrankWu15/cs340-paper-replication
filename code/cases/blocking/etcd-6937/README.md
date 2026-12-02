@@ -1,31 +1,34 @@
-# etcd#6937 — watchBroadcast 持写锁再取读锁，goroutine 自锁
+# etcd#6937 — watchBroadcast Takes the Write Lock then the Read Lock; the Goroutine Self-Locks
 
-## 元信息
+## Metadata
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 论文 uid | `etcd#6937` |
-| 行为分类 | blocking |
-| 修复 commit | `91ff6f30b50a14158ec10cdd24836d775a336f52` |
-| buggy 版本 | `91ff6f30b5^` |
-| 真实源文件 | `proxy/grpcproxy/watch_broadcast.go` |
-| 论文集合 | 在 41 条内（`Reproduced?=1`），计入 Table 8 分母 |
-| 运行环境 | Ubuntu 18.04 / Linux 4.15.0-213-generic / Go 1.10.8 linux/amd64 |
+| Paper uid | `etcd#6937` |
+| Behaviour class | blocking |
+| Fix commit | `91ff6f30b50a14158ec10cdd24836d775a336f52` |
+| buggy version | `91ff6f30b5^` |
+| Real source file | `proxy/grpcproxy/watch_broadcast.go` |
+| Paper set | inside the 41 (`Reproduced?=1`), counting in Table 8's denominator |
+| Environment | Ubuntu 18.04 / Linux 4.15.0-213-generic / Go 1.10.8 linux/amd64 |
 
-## 1 症状
+## 1 Symptom
 
-grpc-proxy 的 watch 广播在**第一次广播或删除 watcher 时直接卡死**，进程不再响应任何请求，也不报错。触发时不涉及外部服务：只要有一个 watcher，`bcast()` 进去就再也出不来。
+The grpc-proxy watch broadcast **hangs outright on the first broadcast or on watcher deletion**; the process stops
+answering any request and reports no error. No external service is involved: with a single watcher, `bcast()` never
+returns once entered.
 
-## 2 机理
+## 2 Mechanism
 
-`watchBroadcast` 用一个 `sync.RWMutex` 保护 `receivers`。`bcast()` 与 `delete()` 都是整段持**写锁**，但函数体里又调用了 `size()` / `empty()`，而这两个方法自己会取**读锁**：
+`watchBroadcast` guards `receivers` with a `sync.RWMutex`. Both `bcast()` and `delete()` hold the **write lock** for
+the whole block, yet their bodies call `size()` / `empty()`, which take the **read lock** themselves:
 
 ```go
 func (wb *watchBroadcast) bcast(wr clientv3.WatchResponse) {
 	wb.mu.Lock()
 	defer wb.mu.Unlock()
 	...
-	if wb.size() > 0 {                 // size() 里 wb.mu.RLock()
+	if wb.size() > 0 {                 // wb.mu.RLock() inside size()
 		eventsCoalescing.Add(float64(wb.size() - 1))
 	}
 }
@@ -37,11 +40,13 @@ func (wb *watchBroadcast) size() int {
 }
 ```
 
-`sync.RWMutex` 不可重入：同一 goroutine 持有写锁时再取读锁会永久阻塞。此时进程里没有别的 goroutine 能推进，运行时判定全部睡眠，打印 `fatal error: all goroutines are asleep - deadlock!` 并以退出码 2 结束。
+`sync.RWMutex` is not reentrant: taking the read lock while the same goroutine holds the write lock blocks forever. With
+no other goroutine able to make progress, the runtime decides everything is asleep, prints
+`fatal error: all goroutines are asleep - deadlock!` and exits with code 2.
 
-## 3 修复
+## 3 Fix
 
-上游把两处 `size()`/`empty()` 换成直接读 map 长度，不再加锁（`wb.mu` 已经持有）：
+Upstream replaces both `size()`/`empty()` calls with direct map-length reads, taking no lock (`wb.mu` is already held):
 
 ```go
 if len(wb.receivers) > 0 {
@@ -49,38 +54,40 @@ if len(wb.receivers) > 0 {
 }
 ```
 
-`fixed/main.go` 只改这两处，其余与 buggy 完全一致。
+`fixed/main.go` changes only these two spots; everything else is identical to buggy.
 
-## 4 判定口径
+## 4 Verdict Criteria
 
-| 判定 | 条件 |
+| Verdict | Condition |
 |---|---|
-| DEADLOCK | 输出含 `all goroutines are asleep - deadlock!`，退出码 2 |
-| CLEAN | 退出码 0，且打印 `bcast: done` / `delete: done` |
+| DEADLOCK | output contains `all goroutines are asleep - deadlock!`, exit code 2 |
+| CLEAN | exit code 0 and `bcast: done` / `delete: done` printed |
 
-blocking 类按论文 §5.3 的口径只跑一次：这类阻塞是确定性触发的，重复运行不增加信息。
+Per the paper's §5.3 convention the blocking class runs once: such blocking is deterministically triggered and repeats
+add no information.
 
-## 5 实测
+## 5 Measurement
 
-| 侧 | 结果 | 证据 |
+| Side | Result | Evidence |
 |---|---|---|
-| buggy | **DEADLOCK** | `logs/buggy.log` 尾部 `fatal error: all goroutines are asleep - deadlock!`，栈顶为 `sync.(*RWMutex).RLock` ← `watchBroadcast.size` ← `watchBroadcast.bcast`，`exit=2` |
-| fixed | **CLEAN** | `logs/fixed.log` 打印 `bcast: done, responses=1 coalesced=1` / `delete: done, receivers=1`，`exit=0` |
+| buggy | **DEADLOCK** | tail of `logs/buggy.log` is `fatal error: all goroutines are asleep - deadlock!` with the stack top `sync.(*RWMutex).RLock` ← `watchBroadcast.size` ← `watchBroadcast.bcast`, `exit=2` |
+| fixed | **CLEAN** | `logs/fixed.log` prints `bcast: done, responses=1 coalesced=1` / `delete: done, receivers=1`, `exit=0` |
 
-## 6 怎么重跑
+## 6 How to Re-run
 
 ```bash
 cd code/cases/blocking/etcd-6937
-./run.sh                 # 用 PATH 里的 go
-GO=/usr/local/go1.10.8/bin/go ./run.sh   # 指定老工具链
+./run.sh                 # uses go from PATH
+GO=/usr/local/go1.10.8/bin/go ./run.sh   # pin the older toolchain
 ```
 
-产物：`logs/buggy.log`、`logs/fixed.log`、`logs/environment.txt`、`logs/verdict.txt`（形如 `buggy=DEADLOCK fixed=CLEAN`）。脚本退出码 0 表示对照成立。
+Outputs: `logs/buggy.log`, `logs/fixed.log`, `logs/environment.txt`, `logs/verdict.txt` (shaped like
+`buggy=DEADLOCK fixed=CLEAN`). Script exit code 0 means the contrast holds.
 
-## 7 保真说明
+## 7 Fidelity Notes
 
-本目录是**最小复现**，不是完整 etcd 构建：
+This directory is a **minimal reproduction**, not a full etcd build:
 
-- `results/real-source.txt` 是从本地 etcd 克隆里 `git show 91ff6f30b5^:proxy/grpcproxy/watch_broadcast.go` 导出的真实文件；
-- `buggy/main.go` 保留了真实代码的**方法集合、加锁位置与调用结构**（`bcast`/`add`/`delete`/`size`/`empty` 全部同名同序），只把 `clientv3.WatchResponse`、metrics、grpc 依赖替换成本地类型；
-- 因此触发的是同一处缺陷，而非"看起来像"的等价物。取舍理由与 11-14 的 `etcd-6873` 一致。
+- `results/real-source.txt` is the real file exported from the local etcd clone via `git show 91ff6f30b5^:proxy/grpcproxy/watch_broadcast.go`;
+- `buggy/main.go` keeps the real code's **method set, lock positions and call structure** (`bcast`/`add`/`delete`/`size`/`empty` all with the same names and order), replacing only `clientv3.WatchResponse`, metrics and grpc dependencies with local types;
+- so the same defect is triggered, not something that merely "looks equivalent". The rationale matches 11-14's `etcd-6873`.

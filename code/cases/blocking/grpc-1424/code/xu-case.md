@@ -1,20 +1,20 @@
-# Case 01：DialContext 中 goroutine 泄漏导致永久阻塞
+# Case 01: Goroutine Leak in DialContext Causes Permanent Blocking
 
-## 基本信息
+## Basic Information
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 应用 | gRPC-Go |
-| 数据集路径 | `blocking-bugs/grpc-go/4e56696c6c5a8cd7b711a1eb8936463559361da5.txt` |
-| 类型 | blocking（goroutine 泄漏） |
-| 修复提交 | `4e56696c6c5a8cd7b711a1eb8936463559361da5`（2017-08-04） |
-| 提交说明 | Fix a goroutine leak in DialContext (#1424) |
-| 缺陷版 | `39c8c3866d926d95e11c03508bf83d00f2963f91`（修复提交的父提交） |
-| 触发用例 | `TestClientLBWatcherWithClosedBalancer`（修复提交新增） |
+| Application | gRPC-Go |
+| Dataset path | `blocking-bugs/grpc-go/4e56696c6c5a8cd7b711a1eb8936463559361da5.txt` |
+| Type | blocking (goroutine leak) |
+| Fix commit | `4e56696c6c5a8cd7b711a1eb8936463559361da5` (2017-08-04) |
+| Commit message | Fix a goroutine leak in DialContext (#1424) |
+| Defective version | `39c8c3866d926d95e11c03508bf83d00f2963f91` (the fix commit's parent) |
+| Trigger test | `TestClientLBWatcherWithClosedBalancer` (added by the fix commit) |
 
-## 缺陷机理
+## Defect Mechanism
 
-`DialContext` 在阻塞模式下的实现如下（`clientconn.go:406-410`）：
+`DialContext`'s blocking-mode implementation looks like this (`clientconn.go:406-410`):
 
 ```go
 if cc.dopts.block {
@@ -24,7 +24,8 @@ if cc.dopts.block {
 }
 ```
 
-`doneChan` 的关闭责任落在 `lbWatcher` 内。缺陷版中，关闭动作只出现在一条路径上：
+Responsibility for closing `doneChan` lies inside `lbWatcher`. In the defective version the close appears on only one
+path:
 
 ```go
 for _, a := range add {
@@ -39,20 +40,23 @@ for _, a := range add {
 }
 ```
 
-即：**只有在成功建立第一条连接之后**才关闭 `doneChan`。该关闭动作位于 `for addrs := range cc.dopts.balancer.Notify()` 循环体内部。
+That is: **`doneChan` is closed only after the first connection has been established successfully**. The close sits
+inside the body of the loop `for addrs := range cc.dopts.balancer.Notify()`.
 
-当 balancer 在任何地址送达之前关闭 `Notify` 通道时，`for range` 立即结束，`lbWatcher` 直接返回，`doneChan` 无人关闭。
+When the balancer closes the `Notify` channel before any address is delivered, `for range` ends immediately, `lbWatcher`
+returns straight away, and nobody closes `doneChan`.
 
-需要区分两个对象，此前的分析曾将二者混淆：
+Two objects have to be kept apart — earlier analysis conflated them:
 
-- `lbWatcher` 协程本身**正常退出**，并未泄漏；
-- 泄漏的是 `DialContext` 内部那个匿名协程。该协程结构为 `go func() { ...; <-doneChan; ... }()`，外层通过 `select` 等待 `ctx.Done()` 或 `waitC`。超时发生后，`DialContext` 返回，而该匿名协程永久阻塞在 `<-doneChan` 上。
+- the `lbWatcher` goroutine itself **exits normally** and is not leaked;
+- what leaks is the anonymous goroutine inside `DialContext`. Its structure is `go func() { ...; <-doneChan; ... }()`, with the outer layer waiting on `ctx.Done()` or `waitC` via `select`. After a timeout, `DialContext` returns while that anonymous goroutine stays blocked on `<-doneChan` forever.
 
-因此每一次「超时且 balancer 提前关闭」的 `DialContext` 调用都会泄漏一个协程，并持有其栈与相关对象。
+So every `DialContext` call that "times out with the balancer closing early" leaks one goroutine, holding its stack and
+associated objects.
 
-## 修复方式
+## How It Is Fixed
 
-在 `lbWatcher` 入口加 `defer`：
+A `defer` is added at the entry of `lbWatcher`:
 
 ```go
 defer func() {
@@ -62,24 +66,26 @@ defer func() {
 }()
 ```
 
-`if doneChan != nil` 的判断是必要的：正常路径中关闭后已将 `doneChan` 置 `nil`，此处用于避免重复关闭导致 panic。
+The `if doneChan != nil` check is necessary: on the normal path the close already sets `doneChan` to `nil`, and this
+avoids a double-close panic.
 
-## 触发条件
+## Trigger Conditions
 
-1. `ClientConn` 启用阻塞模式（`cc.dopts.block == true`）；
-2. balancer 提供非 `nil` 的 `Notify()` 通道；
-3. 该通道在返回任何地址之前被关闭。
+1. The `ClientConn` is in blocking mode (`cc.dopts.block == true`);
+2. the balancer provides a non-`nil` `Notify()` channel;
+3. that channel is closed before any address is returned.
 
-三项条件与网络环境无关，不依赖服务端、端口或时序，因此本 case 的判定是确定性的。
+None of the three depends on the network environment, a server, a port or timing, so this case's verdict is
+deterministic.
 
-## 实验结果
+## Experimental Results
 
-| 版本 | 结果 | 耗时 |
+| Version | Result | Duration |
 |---|---|---|
-| 缺陷版 `39c8c386` | `FAIL`：`lbWatcher with closed balancer didn't close doneChan after 100ms` | 0.10s |
-| 修复版 `4e56696c` | `PASS` | 0.00s |
+| Defective `39c8c386` | `FAIL`: `lbWatcher with closed balancer didn't close doneChan after 100ms` | 0.10s |
+| Fixed `4e56696c` | `PASS` | 0.00s |
 
-原始输出见仓库 `../logs/xu/grpc_buggy.log` 与 `../logs/xu/grpc_fixed.log`。
+Raw output is in the repository at `../logs/xu/grpc_buggy.log` and `../logs/xu/grpc_fixed.log`.
 
 ```
 === RUN   TestClientLBWatcherWithClosedBalancer
@@ -93,83 +99,83 @@ defer func() {
 ok  	google.golang.org/grpc	0.003s
 ```
 
-缺陷版耗时为 0.10s，正是测试用例等待 `doneChan` 的超时上限；修复版为 0.00s，说明通道在 `lbWatcher` 返回时立即被关闭。
+The defective version takes 0.10s, exactly the test's timeout for waiting on `doneChan`; the fixed version takes 0.00s,
+showing the channel is closed as soon as `lbWatcher` returns.
 
-## 对照的可靠性
+## Reliability of the Contrast
 
-对两版本源码做全目录比对，差异仅涉及两个文件：
+A whole-tree comparison of the two versions' sources shows only two differing files:
 
 ```
 Files .../clientconn.go ... differ
 Files .../clientconn_test.go ... differ
 ```
 
-`clientconn.go` 的差异即上述 9 行 `defer`；`clientconn_test.go` 的差异即新增的 16 行测试函数。两版本其余源码完全一致，排除了「构建方式或依赖差异导致结果不同」的可能。完整差异见 `../notes/source-diff.txt`。
+`clientconn.go`'s difference is the 9-line `defer` above; `clientconn_test.go`'s is the 16-line test function added. All
+other source is identical, ruling out "the build method or a dependency difference caused the result". The full diff is
+in `../notes/source-diff.txt`.
 
-## 判定性质的说明
+## Note on What the Verdict Establishes
 
-本 case 的测试直接调用 `cc.lbWatcher(doneChan)`，并未经过完整的 `DialContext`，因此**验证的是通知契约（`doneChan` 是否被关闭），而非直接观测协程数量**。该契约被破坏后的实际后果是 `DialContext` 内部协程永久阻塞，此结论来自代码路径分析，未通过 `runtime.NumGoroutine()` 或 goroutine dump 实测验证。
+This case's test calls `cc.lbWatcher(doneChan)` directly and never goes through the whole `DialContext`, so **it verifies
+the notification contract (whether `doneChan` is closed), not the goroutine count directly**. The real consequence of
+breaking that contract is that the goroutine inside `DialContext` blocks forever; that conclusion comes from code-path
+analysis and was not measured with `runtime.NumGoroutine()` or a goroutine dump.
 
-若需补强，可另写一个端到端用例：以超时 ctx 调用 `DialContext`，令 balancer 提前关闭，统计调用前后的协程数。当前版本未包含该用例。
+To strengthen it, an end-to-end case could be added: call `DialContext` with a timed-out ctx, have the balancer close
+early, and count goroutines before and after. The current version does not include such a case.
 
-## 复跑（Go 1.22.9 + module）
+## Re-running (Go 1.22.9 + module)
 
 ```bash
-bash code/cases/blocking/grpc-1424/code/xu-run-1229.sh          # 3 轮
+bash code/cases/blocking/grpc-1424/code/xu-run-1229.sh          # 3 rounds
 bash code/cases/blocking/grpc-1424/code/xu-run-1229.sh 3 60     # iters timeout
 ```
 
-脚本按提交号下载两侧源码到 `$HOME/grpc1424/{buggy,fixed}`，核对 `clientconn.go` 的 sha256、
-补齐与修复版一致的测试文件、复制 `notes/` 里的 `go.mod`/`go.sum` 后开跑；
-判定为 buggy `FAIL(assert)` ×3、fixed `PASS` ×3，退出码语义与 grpc#1546 的 `run.sh` 相同
-（0 对照成立 / 2 未复现 / 3 fixed 未通过 / 4 环境问题）。
+The script downloads both sides' sources by commit into `$HOME/grpc1424/{buggy,fixed}`, checks the sha256 of
+`clientconn.go`, fills in a test file consistent with the fixed version, copies the `go.mod`/`go.sum` from `notes/` and
+then runs; the verdict is buggy `FAIL(assert)` ×3 and fixed `PASS` ×3, with exit-code semantics the same as grpc#1546's
+`run.sh` (0 contrast holds / 2 not reproduced / 3 fixed failed / 4 environment problem).
 
-本轮归档日志在 `../logs/xu/1229/`：buggy 3/3 命中、fixed 3/3 通过，
-`env.txt` 记录两侧 `clientconn.go`、测试文件与依赖文件的 sha256。
+This round's archived logs are in `../logs/xu/1229/`: buggy hit 3/3 and fixed passed 3/3, with `env.txt` recording the
+sha256 of both sides' `clientconn.go`, test file and dependency files.
 
-同目录的 `run.sh` 是 Go 1.10.8 + GOPATH 的另一条路径（依赖组内公共驱动 `p4_case.sh`），
-两者互不替代：`run.sh` 的产出是组内交叉验证，本脚本是个人 module 环境下的独立复跑。
+The sibling `run.sh` is the other path — Go 1.10.8 + GOPATH, relying on the group's shared driver `p4_case.sh`; the two
+do not substitute for each other: `run.sh`'s output is the group's cross-validation, and this script is an independent
+re-run in a personal module environment.
 
-## 真实 DialContext 路径的协程残留观测（2026-11-19）
+## Goroutine Residue Observation on the Real DialContext Path (2026-11-19)
 
-### 要回答的问题
+### The Question to Answer
 
-官方回归测试 `TestClientLBWatcherWithClosedBalancer` 直接调用 `cc.lbWatcher(doneChan)`，
-验证的是「`Notify` 提前关闭时 `doneChan` 是否被关闭」这一通知契约。它没有经过
-`DialContext`，也没有统计协程数量。因此「调用方返回后库内部是否还留着等待 `doneChan`
-的协程」此前只有源码推断，本实验补上直接观测。
+The official regression test `TestClientLBWatcherWithClosedBalancer` calls `cc.lbWatcher(doneChan)` directly and verifies
+the notification contract "is `doneChan` closed when `Notify` closes early". It does not go through `DialContext` and
+does not count goroutines. So whether "a goroutine waiting on `doneChan` remains inside the library after the caller
+returns" had only been inferred from source; this experiment adds direct observation.
 
-### 设计要点
+### Design Points
 
-- 探针 `probe/xu_dialcontext_leak_test.go` 放在 `package grpc_test`，只用公开 API，
-  两侧源码树各放一份完全相同的副本，产品代码一行不改。
-- 探针实现一个不发布地址的 balancer：`Notify()` 返回非 `nil` 通道且不发地址，
-  `Close()` 用 `sync.Once` 幂等关闭它。关闭由连接生命周期触发（`DialContext` 的
-  `defer` → `cc.Close()` → `balancer.Close()`），不直接改库内部状态。
-- `lbWatcher` 第二次调用 `Notify()`（第 1 次来自 `DialContext` 自身）即表示它已进入
-  `for range`。此后轮询 `runtime.Stack`，确认匿名协程已停在 `clientconn.go:409`
-  的 `<-doneChan`，才触发取消；避免「取消得太早、协程还没起」造成的假阴性。
-- 每次调用返回后设 200 ms 观察窗口，按 0 / 50 / 100 / 200 ms 四点采样，
-  允许正常清理完成；窗口长度与全部采样值都记进 `metrics.json`。
-- 计数只按 goroutine 块统计（以 `goroutine ` 开头的块），`created by ...` 行不会
-  被算成一个协程。目标栈的匹配条件是「`DialContext.func` 前缀 + `clientconn.go:409`」，
-  不预设编译器生成的闭包编号（实测为 `DialContext.func3`）。
-- 每个配置跑在独立进程里，进程退出即回收缺陷版的残留，不污染下一轮。
+- The probe `probe/xu_dialcontext_leak_test.go` sits in `package grpc_test`, uses the public API only, and an identical copy is placed in each side's source tree with not one line of product code changed.
+- The probe implements a balancer that publishes no address: `Notify()` returns a non-`nil` channel that sends no address, and `Close()` closes it idempotently with `sync.Once`. The close is triggered by the connection lifecycle (`DialContext`'s `defer` → `cc.Close()` → `balancer.Close()`) rather than by touching library internals.
+- `lbWatcher`'s second call to `Notify()` (the first comes from `DialContext` itself) means it has entered `for range`. From then on `runtime.Stack` is polled until the anonymous goroutine is confirmed parked at `<-doneChan` on `clientconn.go:409`, and only then is the cancel fired — avoiding the false negative of "cancelled too early, goroutine not started yet".
+- A 200 ms observation window follows each call, sampled at 0 / 50 / 100 / 200 ms to allow normal cleanup to finish; both the window length and all sample values are recorded in `metrics.json`.
+- Counting counts only goroutine blocks (blocks starting with `goroutine `), so `created by ...` lines are not counted as a goroutine. The target stack matches on "the `DialContext.func` prefix + `clientconn.go:409`", without assuming a compiler-generated closure number (measured as `DialContext.func3`).
+- Each configuration runs in its own process, so exiting the process reclaims the defective version's residue and cannot pollute the next round.
 
-### 时序（buggy，context-cancel，N=1，单位 ms）
+### Timeline (buggy, context-cancel, N=1, in ms)
 
 ```
  3.27  balancer.Start
- 3.29  Notify #1 (DialContext) / Notify #2 (lbWatcher 进入 range)
- 4.31  探针确认 1 个协程停在 clientconn.go:409
+ 3.29  Notify #1 (DialContext) / Notify #2 (lbWatcher enters range)
+ 4.31  probe confirms 1 goroutine parked at clientconn.go:409
  9.15  cancel(ctx)
- 9.16  balancer.Close  <- DialContext 的 defer 调用 cc.Close()
- 9.20  DialContext 返回 context canceled   [该协程仍在 409]
-209.20 观察窗口结束                        [仍在 409]
+ 9.16  balancer.Close  <- DialContext's defer calls cc.Close()
+ 9.20  DialContext returns context canceled   [the goroutine is still at 409]
+209.20 observation window ends                 [still at 409]
 ```
 
-`lbWatcher` 已退出（dump 里 `lbWatcher` 栈数为 0），`balancer` 已关闭，调用已返回，
-只有 `DialContext` 内部的匿名协程留在 `<-doneChan` 上：
+`lbWatcher` has exited (its stack count in the dump is 0), the `balancer` is closed, the call has returned, and only the
+anonymous goroutine inside `DialContext` remains on `<-doneChan`:
 
 ```
 goroutine 21 [chan receive]:
@@ -179,9 +185,9 @@ created by google.golang.org/grpc.DialContext in goroutine 13
 	clientconn.go:386 +0x865
 ```
 
-### 结果
+### Results
 
-| 触发方式 | N | 侧 | 目标残留栈（3 轮） | goroutine 总数 |
+| Trigger | N | Side | Target residue stacks (3 rounds) | Total goroutines |
 |---|---|---|---|---|
 | context-cancel | 1 | buggy | 1 / 1 / 1 | 2 → 3 |
 | context-cancel | 1 | fixed | 0 / 0 / 0 | 2 → 2 |
@@ -189,38 +195,34 @@ created by google.golang.org/grpc.DialContext in goroutine 13
 | context-cancel | 10 | fixed | 0 / 0 / 0 | 2 → 2 |
 | context-deadline | 1 | buggy | 1 / 1 / 1 | 2 → 3 |
 | context-deadline | 1 | fixed | 0 / 0 / 0 | 2 → 2 |
-| 非阻塞对照 | 1, 10 | 两版 | 0（12 个进程全部） | 2 → 2 |
+| non-blocking control | 1, 10 | both | 0 (all 12 processes) | 2 → 2 |
 
-- buggy N=10 的逐调用残留是 1、2、…、10，与调用次数一一对应，不只是「总数变大」。
-- fixed 每次都是「触发前 1 → 窗口结束 0」：`lbWatcher` 的 `defer` 在 `Notify` 关闭后
-  立即关闭 `doneChan`，匿名协程随之退出。
-- 非阻塞对照（不加 `WithBlock`、返回后主动 `Close`）两侧都是 0，说明残留不是探针
-  自己的协程或 balancer 清理逻辑造成的。
+- buggy with N=10 shows per-call residue of 1, 2, …, 10, one-for-one with the call count, not merely "the total grew".
+- fixed is always "1 before the trigger → 0 at window end": `lbWatcher`'s `defer` closes `doneChan` right after `Notify` closes, and the anonymous goroutine exits with it.
+- The non-blocking control (no `WithBlock`, explicit `Close` after return) is 0 on both sides, showing the residue comes from neither the probe's own goroutines nor the balancer's cleanup logic.
 
-### 边界
+### Boundaries
 
-- 只覆盖「balancer 在任何地址送达之前关闭 `Notify`」这一条路径。
-- 单机、单进程、Go 1.22.9 / WSL2 环境；N 只到 10，属于机制验证，不是统计研究。
-- `-count=1` 单次 `go test` 只跑一个测试，本实验的「N」是同一进程内顺序调用
-  `DialContext` 的次数，不是测试重复次数。
+- Only the path "the balancer closes `Notify` before any address is delivered" is covered.
+- Single machine, single process, Go 1.22.9 / WSL2 environment; N goes only up to 10 — mechanism verification, not a statistical study.
+- A single `go test` with `-count=1` runs one test; the "N" here is the number of sequential `DialContext` calls within one process, not test repetitions.
 
-### 复跑与产物
+### Re-running and Artifacts
 
 ```bash
-bash code/xu-observe-leak.sh          # 约 3 分钟，30 个独立进程
+bash code/xu-observe-leak.sh          # about 3 minutes, 30 independent processes
 ```
 
-判定同时要求五项：归档记录与矩阵定义逐条对齐（默认 30 条，不缺、不多、不重复）、
-buggy 残留 = N、fixed = 0、非阻塞对照 = 0、每个进程的 N 次调用都已返回。退出码
-`0` 成立 / `2` 未观测到 / `3` fixed 或对照有残留 / `4` 环境问题、有调用未返回或归档
-不完整。已有归档不必重跑，用 `XU_OBS_JUDGE_ONLY=1 bash code/xu-observe-leak.sh`
-可只重算汇总与判定（不覆盖归档里的 `summary.txt`；归档轮数非默认 3 时用
-`XU_OBS_ROUNDS` 指定）。
+The verdict requires five things at once: the archive record lines up with the matrix definition (30 rows by default —
+none missing, none extra, none duplicated), buggy residue = N, fixed = 0, non-blocking control = 0, and all N calls of
+every process having returned. Exit code `0` holds / `2` nothing observed / `3` residue in fixed or the control / `4`
+environment problem, a call that did not return, or an incomplete archive. An existing archive need not be re-run:
+`XU_OBS_JUDGE_ONLY=1 bash code/xu-observe-leak.sh` recomputes only the summary and verdict (without overwriting the
+archive's `summary.txt`; when the archived round count is not the default 3, specify it with `XU_OBS_ROUNDS`).
 
-源码准备复用 `xu-run-1229.sh`（专用目录 `$HOME/grpc1424-leak/`），不覆盖
-`logs/xu/1229/`。产物：
+Source preparation reuses `xu-run-1229.sh` (in the dedicated directory `$HOME/grpc1424-leak/`) and does not overwrite
+`logs/xu/1229/`. Artifacts:
 
-- `../logs/xu/leak-observation/<side>/<mode>/N<n>/round<r>/`：`metrics.json`、
-  `env.json`、`stdout.log`、完整 goroutine dump（每轮前两次与最后一次调用各两份）
-- `../logs/xu/leak-observation/env.txt`：工具链、两侧提交号与关键文件 sha256
-- `../results/xu/leak-observation/summary.csv`：每个独立进程一行
+- `../logs/xu/leak-observation/<side>/<mode>/N<n>/round<r>/`: `metrics.json`, `env.json`, `stdout.log`, the full goroutine dump (two copies each for the first two and the last call of every round)
+- `../logs/xu/leak-observation/env.txt`: toolchain, both sides' commit hashes and key file sha256
+- `../results/xu/leak-observation/summary.csv`: one row per independent process

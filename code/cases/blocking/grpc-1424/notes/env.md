@@ -1,25 +1,25 @@
-# 构建环境记录
+# Build Environment Record
 
-## 与 BoltDB 部分的差异
+## Differences from the BoltDB Part
 
-| 项 | BoltDB 部分 | gRPC-Go 部分 |
+| Item | BoltDB part | gRPC-Go part |
 |---|---|---|
-| Go 版本 | 1.6.4 | 1.22.9 |
-| 依赖管理 | GOPATH 模式（无 go.mod） | module 模式（临时生成 go.mod） |
-| 依赖来源 | 手工摆放源码至 `src/github.com/...` | 代理下载，版本固定至 2017 年 8 月 |
-| 理由 | 源码为 2014 年提交，早于 go.mod 机制 | 见下 |
+| Go version | 1.6.4 | 1.22.9 |
+| Dependency management | GOPATH mode (no go.mod) | module mode (go.mod generated temporarily) |
+| Dependency source | sources placed by hand under `src/github.com/...` | downloaded through a proxy, pinned to August 2017 |
+| Rationale | the sources are 2014 commits, predating the go.mod mechanism | see below |
 
-gRPC-Go 同样早于 go.mod 机制，但未采用 GOPATH 模式，原因有三：
+gRPC-Go likewise predates the go.mod mechanism, but GOPATH mode was not used, for three reasons:
 
-1. 该快照依赖 4 个外部仓库，GOPATH 模式下需手工摆放 4 份源码并保证版本互相兼容，出错面更大；
-2. 最新的 `golang.org/x/net` 已将最低 Go 版本要求提升至 1.26，直接 `go get` 无法解析，必须精确指定历史版本，而 module 模式对版本指定更直接；
-3. 修复提交自带回归测试，测试文件本身无外部测试框架依赖，module 模式不会引入额外变量。
+1. This snapshot depends on 4 external repositories; under GOPATH mode that means placing 4 sources by hand and keeping them mutually compatible, a much larger surface for error.
+2. The latest `golang.org/x/net` has raised its minimum Go version to 1.26 and cannot be resolved by a plain `go get`; historical versions must be specified precisely, which module mode does more directly.
+3. The fix commit ships its own regression test, the test file has no external test-framework dependency, and module mode introduces no extra variable.
 
-此差异属于构建手段不同，不影响前后对照的有效性：缺陷版与修复版使用完全相同的 `go.mod` / `go.sum` / Go 版本，唯一变量是那 9 行 `defer`（见 `source-diff.txt`）。
+This difference is a matter of build method and does not affect the validity of the before/after contrast: the defective and fixed versions use exactly the same `go.mod` / `go.sum` / Go version, with that 9-line `defer` as the only variable (see `source-diff.txt`).
 
-## 依赖版本
+## Dependency Versions
 
-固定至修复提交的时间点（2017-08-04）附近，记录于 `01-lbwatcher-leak.go.mod`：
+Pinned to around the fix commit's date (2017-08-04), recorded in `01-lbwatcher-leak.go.mod`:
 
 ```
 module google.golang.org/grpc
@@ -35,9 +35,9 @@ require (
 require golang.org/x/text v0.0.0-20170730040918-3bd178b88a81 // indirect
 ```
 
-`go.sum` 副本见 `01-lbwatcher-leak.go.sum`，共 8 行。
+The `go.sum` copy is in `01-lbwatcher-leak.go.sum`, 8 lines.
 
-## 环境变量
+## Environment Variables
 
 ```bash
 export GO111MODULE=on
@@ -47,18 +47,18 @@ export GOFLAGS=-mod=mod
 export PATH=/usr/local/go-versions/go1.22.9/bin:$PATH
 ```
 
-`GOSUMDB=off` 为必需：目标版本为 2017 年的 pseudo-version，校验数据库无法验证其哈希。
+`GOSUMDB=off` is required: the target versions are 2017 pseudo-versions whose hashes the checksum database cannot verify.
 
-## 已知的操作性问题
+## Known Operational Issues
 
-- `go get <module>@<12位sha>` 对 `golang.org/x/text` 与 `google.golang.org/genproto` 会回退至 `golang.org` 直连，在本机网络环境下失败。必须手写完整的 pseudo-version（形如 `v0.0.0-20170731182057-09f6ed296fc6`，含时间戳与 12 位 sha 前缀）才能经代理解析。
-- 构建工作目录不可置于 `/tmp`。本机 `/tmp` 会被定期清理，构建中途被清空会导致依赖解析状态丢失。当前工作目录为 `/home/xlm/grpctest`（修复版）与 `/home/xlm/grpcbuggy`（缺陷版）。
+- `go get <module>@<12-char sha>` falls back to a direct connection to `golang.org` for `golang.org/x/text` and `google.golang.org/genproto`, which fails on this machine's network. The full pseudo-version must be written by hand (shaped like `v0.0.0-20170731182057-09f6ed296fc6`, timestamp plus a 12-character sha prefix) for resolution to go through the proxy.
+- The build working directory must not sit under `/tmp`. `/tmp` on this machine is cleaned periodically, and being wiped mid-build loses the dependency resolution state. The current working directories are `/home/xlm/grpctest` (fixed) and `/home/xlm/grpcbuggy` (defective).
 
-## 源码快照位置
+## Source Snapshot Locations
 
 ```
-/home/xlm/grpccases/leak/buggy/gopath/src/google.golang.org/grpc   缺陷版 39c8c386
-/home/xlm/grpccases/leak/fixed/gopath/src/google.golang.org/grpc   修复版 4e56696c
+/home/xlm/grpccases/leak/buggy/gopath/src/google.golang.org/grpc   defective build 39c8c386
+/home/xlm/grpccases/leak/fixed/gopath/src/google.golang.org/grpc   fixed build 4e56696c
 ```
 
-两级目录名中的 `gopath` 为早期按 GOPATH 布局下载时的遗留，实际构建已改为 module 模式，目录名不影响结果，归档时未重命名。
+The `gopath` segment in the two-level path is a leftover from downloading in the earlier GOPATH layout; the actual build now uses module mode, so the name does not affect results and it was not renamed when archiving.

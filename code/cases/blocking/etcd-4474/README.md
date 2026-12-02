@@ -1,35 +1,38 @@
-# etcd#4474 — raftexample 单节点重启崩溃
+# etcd#4474 — Single-Node Restart Crash in raftexample
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 论文条目 | `etcd#4474`（blocking，`cause_group=message_passing`） |
-| 修复提交 | `0cb304ec61019c5ff2f6260245ef30fb6dc9711a`（2016-02-09） |
-| buggy 基线 | `5e47ba3fa`（`0cb304ec^`） |
-| 代码位置 | `contrib/raftexample/raft.go` → `replayWAL()` / `publishEntries()` |
-| 触发 | 单节点跑一次 → 写入 → 终止 → **用同一 waldir 再启动** |
-| 环境 | Ubuntu 18.04 / Linux 4.15.0-213 / go1.10.8 / `GOPATH=Godeps/_workspace:$GOPATH` |
-| 结论 | **REPRODUCED** — buggy 重启即 SIGSEGV，fixed 重启后正常选主并提交 |
+| Paper entry | `etcd#4474` (blocking, `cause_group=message_passing`) |
+| Fix commit | `0cb304ec61019c5ff2f6260245ef30fb6dc9711a` (2016-02-09) |
+| buggy baseline | `5e47ba3fa` (`0cb304ec^`) |
+| Code location | `contrib/raftexample/raft.go` → `replayWAL()` / `publishEntries()` |
+| Trigger | run one node once → write → terminate → **restart with the same waldir** |
+| Environment | Ubuntu 18.04 / Linux 4.15.0-213 / go1.10.8 / `GOPATH=Godeps/_workspace:$GOPATH` |
+| Conclusion | **REPRODUCED** — buggy SIGSEGVs on restart; fixed elects and commits normally after restart |
 
-## 机理
+## Mechanism
 
-`raftNode.waldir` 是相对路径 `raftexample-<id>`，所以同一目录下重启会 replay 同一个 WAL。
+`raftNode.waldir` is the relative path `raftexample-<id>`, so restarting in the same directory replays the same WAL.
 
-buggy 的 `replayWAL()` 直接调用 `publishEntries()`，而后者对 `raftpb.EntryConfChange` 会执行：
+The buggy `replayWAL()` calls `publishEntries()` directly, and that function does this for `raftpb.EntryConfChange`:
 
 ```go
-rc.node.ApplyConfChange(cc)   // rc.node 尚未创建 —— replay 阶段只 replay，不建 node
+rc.node.ApplyConfChange(cc)   // rc.node is not created yet — replay only replays, it builds no node
 ```
 
-单节点第一次运行必然写入一条 `ConfChangeAddNode`（自己加入集群），于是**重启 replay 到这条时 `rc.node == nil`，nil 解引用崩溃**。修复把 replay 改成走正常 raft loop（`lastIndex` 之后才发 nil commit 信号），并去掉 `rc.node` 的空指针路径。
+A single node's first run necessarily writes a `ConfChangeAddNode` (itself joining the cluster), so **when replay
+reaches that entry after a restart `rc.node == nil` and a nil dereference crashes the process**. The fix makes replay go
+through the normal raft loop (the nil commit signal is only sent after `lastIndex`), removing the null-pointer path on
+`rc.node`.
 
-## 实测
+## Measurement
 
 ```
 buggy: put1=204 get1=[v1] | put2=000 get2=[]      alive_after=no
 fixed: put1=204 get1=[v1] | put2=204 get2=[v2]    alive_after=yes
 ```
 
-- **buggy**：第二次启动进程直接死掉，`put2` 连接失败（`000`）。`run2.log`：
+- **buggy**: the process dies outright on the second start and `put2` fails to connect (`000`). `run2.log`:
 
 ```
 panic: runtime error: invalid memory address or nil pointer dereference
@@ -43,29 +46,34 @@ main.(*raftNode).startRaft(...)
         .../contrib/raftexample/raft.go:173
 ```
 
-- **fixed**：`1 became leader at term 3` → `put2=204` → `get2=[v2]`，重启后可写可读。
+- **fixed**: `1 became leader at term 3` → `put2=204` → `get2=[v2]`; writable and readable after restart.
 
-## 判据说明
+## On the Criterion
 
-HTTP 的 `PUT` 是**乐观返回**（写入 `proposeC` 就回 204，不等 commit），所以不能只看 `put2`。真正的判据是 **`get2` 是否读得到刚写的值** —— 这要求提案被 raft 提交并 apply。buggy 侧进程已崩，`get2` 为空。
+HTTP `PUT` is **optimistic** (returning 204 as soon as the write lands in `proposeC`, without waiting for commit), so
+`put2` alone cannot be the criterion. The real criterion is **whether `get2` can read the value just written** — which
+requires the proposal to be committed and applied by raft. On the buggy side the process has already crashed and
+`get2` is empty.
 
-本条的复现形态是 **CRASH（重启路径不可用）**，不是 HANG。修复提交的说明同时提到两种症状（"crashes WAL replay" 与 "deadlock because it had the wrong raft HardState"），本环境命中前者。
+This case's reproduction form is **CRASH (the restart path is unusable)**, not HANG. The fix message mentions two
+symptoms ("crashes WAL replay" and "deadlock because it had the wrong raft HardState"); this environment hits the
+former.
 
-## 文件
+## Files
 
 ```
 etcd-4474/
 ├── README.md
-├── run.sh                          # 构建两侧 + 各跑「启动→写→重启→再写」
+├── run.sh                          # build both sides + run "start→write→restart→write again" each
 ├── results/verdict.txt
 └── logs/
-    ├── etcd4474_buggy_run1.log     # 首启正常
-    ├── etcd4474_buggy_run2.log     # 重启 SIGSEGV
+    ├── etcd4474_buggy_run1.log     # first start normal
+    ├── etcd4474_buggy_run2.log     # restart SIGSEGV
     ├── etcd4474_fixed_run1.log
-    └── etcd4474_fixed_run2.log     # 重启选主成功
+    └── etcd4474_fixed_run2.log     # restart election succeeds
 ```
 
-## 对论文的意义
+## Significance for the Paper
 
-- 计入 41 条分母（blocking），etcd 4/13 → 5/13。
-- 与 `etcd#4033` 同属 raftexample，**同一套构建/环境**，两条合计只需一次 `go build`。
+- Counts in the 41-bug denominator (blocking), taking etcd from 4/13 → 5/13.
+- It shares raftexample with `etcd#4033`, **so the same build and environment apply** and the two together need only one `go build`.

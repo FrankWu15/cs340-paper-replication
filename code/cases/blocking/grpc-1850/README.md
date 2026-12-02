@@ -1,74 +1,76 @@
-# grpc#1850 —— 客户端发送配额泄漏，写大消息卡到 deadline（已复现）
+# grpc#1850 — Client Send Quota Leaks, Writing a Large Message Stalls to the Deadline (reproduced)
 
-| 项 | 内容 |
+| Item | Content |
 |---|---|
-| 仓库 | google.golang.org/grpc |
-| 类型 | 阻塞（RPC 卡在写操作上） |
-| buggy | `484b3ebb^1`（2018-02-13 之前） |
-| 修复提交 | `484b3ebb` · transport: fix race causing flow control discrepancy when sending messages over server limit (#1859) |
-| 补丁规模 | `transport/http2_client.go` +2、`transport/http2_server.go` +2、`test/end2end_test.go` +44 |
-| 分档 | A（补丁自带 `TestClientDoesntDeadlockWhileWritingErrornousLargeMessages`） |
-| 结论 | **已复现**：buggy 侧两轮各 50 次，命中 8 次 / 10 次（16%、20%）；fixed 侧 50/50 全 PASS |
+| Repository | google.golang.org/grpc |
+| Type | blocking (the RPC stalls on a write) |
+| buggy | `484b3ebb^1` (before 2018-02-13) |
+| Fix commit | `484b3ebb` · transport: fix race causing flow control discrepancy when sending messages over server limit (#1859) |
+| Patch size | `transport/http2_client.go` +2, `transport/http2_server.go` +2, `test/end2end_test.go` +44 |
+| Tier | A (the patch ships `TestClientDoesntDeadlockWhileWritingErrornousLargeMessages`) |
+| Conclusion | **Reproduced**: two rounds of 50 each on the buggy side, hitting 8 / 10 times (16%, 20%); fixed side PASS 50/50 |
 
-## 缺陷本身
+## The Defect Itself
 
-`transport/http2_client.go` 的 `Write()` 在一个循环里连续申请三种发送配额：
+`Write()` in `transport/http2_client.go` requests three send quotas in a row inside one loop:
 
 ```go
-streamQuota, _, err = s.sendQuotaPool.get(math.MaxInt32, s.waiters)  // 流窗口
+streamQuota, _, err = s.sendQuotaPool.get(math.MaxInt32, s.waiters)  // stream window
 if err != nil { return err }
 
-tq, _, err := t.sendQuotaPool.get(size, s.waiters)                   // 连接窗口
+tq, _, err := t.sendQuotaPool.get(size, s.waiters)                   // connection window
 if err != nil { return err }
 
-ltq, _, err := t.localSendQuota.get(size, s.waiters)                 // 本地软额度
+ltq, _, err := t.localSendQuota.get(size, s.waiters)                 // local soft quota
 if err != nil {
-    return err                                                       // ← buggy：吞掉 tq
+    return err                                                       // ← buggy: swallows tq
 }
 ```
 
-`localSendQuota` 是 **连接级共享**的 128KB 软额度（`defaultLocalSendQuota = 128 * 1024`），
-只在 `dataFrame` 真正写出后由回调 `f()` 归还。当它见底时 `get` 会阻塞，而此时每个等待中的
-`Write` 都已经把 `tq` 借到手了。若此刻流被 RST 或被 context 取消，这些 `Write` 从第三处
-`return err` 退出，**已借的连接级配额没有归还**。
+`localSendQuota` is a **connection-wide shared** 128KB soft quota (`defaultLocalSendQuota = 128 * 1024`), returned only
+by the callback `f()` after a `dataFrame` is actually written out. When it runs out, `get` blocks — and by then every
+waiting `Write` has already borrowed `tq`. If the stream is RST or the context cancelled while waiting, those `Write`
+calls exit via the third `return err` and **the borrowed connection-level quota is never returned**.
 
-一次泄漏最多 16KB（`http2MaxFrameLen`）。泄漏累积到超过连接窗口（`defaultWindowSize = 65535`）
-之后，这条连接上所有 `Write` 都会永久停在 `t.sendQuotaPool.get`，RPC 不再返回。
+One leak is at most 16KB (`http2MaxFrameLen`). Once leaks accumulate beyond the connection window
+(`defaultWindowSize = 65535`), every `Write` on that connection parks forever in `t.sendQuotaPool.get` and the RPC never
+returns.
 
-修复就是补一行 `t.sendQuotaPool.add(tq)`（服务端侧是同一个 bug 的镜像）。
+The fix adds one line, `t.sendQuotaPool.add(tq)` (the server side has the mirror image of the same bug).
 
-## 为什么 3 次循环看不出、50 次才看得出来
+## Why 3 Iterations Miss It and 50 Catch It
 
-这条 bug 不是"必然死锁"，而是**按时序概率泄漏**。要泄漏必须同时满足：
+This bug is not a "certain deadlock" but a **timing-probability leak**. To leak, all three must hold at once:
 
-1. loopyWriter 的入队速度持续快于出队速度，把 128KB 本地软额度吃干净；
-2. 此时有 `Write` 正堆在 `localSendQuota.get` 上并且已经持有 `tq`；
-3. 这些流在等待期间被 RST 或 context 取消。
+1. loopyWriter's enqueue rate stays faster than its dequeue rate until the 128KB local soft quota is exhausted;
+2. at that moment a `Write` is queued on `localSendQuota.get` while already holding `tq`;
+3. those streams are RST or context-cancelled during the wait.
 
-单轮官方测试 0.22s 就跑完 1000 次 RPC，环回上三种配额都在快速往返，撞上第 1 条的窗口很窄。
-上一轮只跑 3 次（补跑 10 次、`-race` 5 次）全是 PASS，由此误判成"环回太快、触发不了"。
+A single official round finishes 1000 RPCs in 0.22s, with all three quotas round-tripping fast on loopback, so the window
+for condition 1 is narrow. The previous round ran only 3 iterations (plus 10 more and 5 under `-race`), all PASS, which
+led to the wrong conclusion "loopback is too fast to trigger it".
 
-循环 50 次后稳定命中：
+After 50 iterations it hits reliably:
 
-| 轮次 | 侧 | 结果 |
+| Round | Side | Result |
 |---|---|---|
-| 第 1 轮 50 次 | buggy | PASS 40 / **DEADLINE 10** |
-| 第 1 轮 50 次 | fixed | PASS 50 |
-| 第 2 轮 50 次（归档） | buggy | PASS 42 / **DEADLINE 8** |
-| 第 2 轮 50 次（归档） | fixed | PASS 50 |
+| round 1, 50 runs | buggy | PASS 40 / **DEADLINE 10** |
+| round 1, 50 runs | fixed | PASS 50 |
+| round 2, 50 runs (archived) | buggy | PASS 42 / **DEADLINE 8** |
+| round 2, 50 runs (archived) | fixed | PASS 50 |
 
-## 判定口径的修正（上一轮的误判点）
+## Corrected Verdict Criteria (the Miss of the Previous Round)
 
-上一轮的判定只看 `go test` 的整体超时：
+The previous round judged only by `go test`'s overall timeout:
 
 ```
-输出含 "test timed out" → TIMEOUT   （已触发）
-以 ok 开头              → PASS
-以 FAIL 开头            → FAIL      （被当成噪声）
+output contains "test timed out" → TIMEOUT   (was triggered)
+starts with ok                   → PASS
+starts with FAIL                 → FAIL      (was treated as noise)
 ```
 
-但官方测试内部给每条 RPC 设了 10s deadline。RPC 卡在写操作上时，先到期的是这个 deadline，
-日志长这样：
+But the official test sets a 10s deadline on every RPC. When the RPC stalls on a write, this deadline is what expires
+first, and the log looks like:
 
 ```
 --- FAIL: TestClientDoesntDeadlockWhileWritingErrornousLargeMessages (10.05s)
@@ -77,43 +79,43 @@ if err != nil {
         want code: ResourceExhausted
 ```
 
-10 条 goroutine 全部拿到 `DeadlineExceeded` 而不是期望的 `ResourceExhausted` —— 这正是
-"写不出去、RPC 卡住"的直接证据，只是它被归到了 OTHER 里。
+All 10 goroutines got `DeadlineExceeded` instead of the expected `ResourceExhausted` — direct evidence of "cannot write,
+RPC stalls", only it was binned as OTHER.
 
-现在 `p4_case.sh` 增加了 `P4_DEADLINE_HIT=1` 开关，把 `DeadlineExceeded` 判为 `DEADLINE`（命中）。
-默认关闭，避免影响其它 case 的既有结论。
+`p4_case.sh` now has a `P4_DEADLINE_HIT=1` switch that judges `DeadlineExceeded` as `DEADLINE` (a hit). Off by default,
+so existing conclusions for other cases are unaffected.
 
-## 怎么跑
+## How to Run
 
 ```bash
-# 50 次循环（推荐，命中率 16%~20%）
+# 50-iteration loop (recommended, 16%–20% hit rate)
 bash run_loop.sh 50
 
-# 单次 3 轮对照（看两侧基线，通常全 PASS，可能看不到 bug）
+# single 3-iteration contrast (baseline for both sides, usually all PASS, may show nothing)
 bash run.sh 3
 ```
 
-仓库路径用 `P4_REPO` 覆盖，默认 `$HOME/gopath/src/google.golang.org/grpc`。
+Override the repository path with `P4_REPO`, defaulting to `$HOME/gopath/src/google.golang.org/grpc`.
 
-脚本本身在虚拟机上验证过一轮 10 次：buggy `pass=9 deadline=1`，fixed `pass=10 deadline=0`。
+The script itself was validated on the VM with one round of 10: buggy `pass=9 deadline=1`, fixed `pass=10 deadline=0`.
 
-两个容易踩的点（都已处理）：
-- 官方测试的 `-only_env` 是测试包自己的 flag，必须在 `-args` 之后传。脚本通过
-  `P4_EXTRA_ARGS="-args -only_env=tcp-clear"` 交给 `p4_case.sh`，否则测试会去跑
-  `tcp-tls` 那几个坏环境，两侧都会显示 TIMEOUT，看起来像"复现了"但其实是环境问题。
-- 命中时是 `FAIL + DeadlineExceeded`，不是 `test timed out`，所以要看 `P4_DEADLINE_HIT=1`
-  打开后的 `DEADLINE` 计数。
+Two easy traps (both handled):
+- The official test's `-only_env` is a flag of the test package itself and must be passed after `-args`. The script
+  hands `P4_EXTRA_ARGS="-args -only_env=tcp-clear"` to `p4_case.sh`, otherwise the test runs the broken `tcp-tls`
+  environments, both sides show TIMEOUT, and it looks "reproduced" when it is really an environment problem.
+- On a hit it is `FAIL + DeadlineExceeded`, not `test timed out`, so watch the `DEADLINE` count with
+  `P4_DEADLINE_HIT=1` enabled.
 
-## 关于 TLS / 其它环境
+## About TLS / Other Environments
 
-这台机器上 `tcp-tls`、`no-balancer` 两个环境会卡在 `Dial`（`WithBlock` 无限重试），
-`tcp-clear-round-robin`、`handler` 直接 panic，所以测试统一 `-args -only_env=tcp-clear`。
-只影响环境覆盖面，与这条 bug 的触发无关。
+On this machine the `tcp-tls` and `no-balancer` environments stall in `Dial` (`WithBlock` retrying forever), while
+`tcp-clear-round-robin` and `handler` panic outright, so the test uniformly uses `-args -only_env=tcp-clear`. That only
+narrows environment coverage and has nothing to do with triggering this bug.
 
-## 证据
+## Evidence
 
-- `logs/summary.txt` — 两次运行的总述与机理
-- `logs/loop50/buggy_summary.txt` — 50 次逐行判定（pass=42 deadline_hit=8）
-- `logs/loop50/fixed_summary.txt` — 50 次全 PASS
-- `logs/loop50/buggy_hit_iter{4,6,8,16,25,26,28,43}.log` — 8 份命中原始输出
-- `logs/iter3/` — 上一轮 3 次对照（全 PASS），留作"少次循环看不出来"的对照
+- `logs/summary.txt` — overview and mechanism of both runs
+- `logs/loop50/buggy_summary.txt` — line-by-line verdicts for the 50 runs (pass=42 deadline_hit=8)
+- `logs/loop50/fixed_summary.txt` — 50 runs, all PASS
+- `logs/loop50/buggy_hit_iter{4,6,8,16,25,26,28,43}.log` — 8 raw hit outputs
+- `logs/iter3/` — the previous 3-iteration contrast (all PASS), kept as the "few iterations show nothing" reference

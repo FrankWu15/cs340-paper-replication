@@ -1,16 +1,17 @@
-# Case 03 · beginTx 错误分支漏解锁导致的死锁
+# Case 03 · Deadlock from a Missing Unlock in beginTx's Error Branch
 
-| 项 | 值 |
+| Item | Value |
 |---|---|
-| 论文数据集 | `blocking-bugs/boltdb/defdb743cdca840890fea24c3111a7bffe5cc0a3.txt` |
-| 分类 | blocking（死锁） |
-| buggy 提交 | `01bc9be72f46f0f1978b1f1581440c399b3a7684`（2014-06） |
-| 修复提交 | `defdb743cdca840890fea24c3111a7bffe5cc0a3`（"Fix deadlock on remmap."） |
-| 检测手段 | Go 内置死锁检测器（`fatal error: all goroutines are asleep - deadlock!`） |
+| Paper dataset | `blocking-bugs/boltdb/defdb743cdca840890fea24c3111a7bffe5cc0a3.txt` |
+| Class | blocking (deadlock) |
+| buggy commit | `01bc9be72f46f0f1978b1f1581440c399b3a7684` (2014-06) |
+| Fix commit | `defdb743cdca840890fea24c3111a7bffe5cc0a3` ("Fix deadlock on remmap.") |
+| Detection | Go's built-in deadlock detector (`fatal error: all goroutines are asleep - deadlock!`) |
 
-## 机理
+## Mechanism
 
-buggy 版的 `beginTx()` 先拿 mmap 读锁、再拿 meta 锁；当数据库已关闭时走错误分支：
+The buggy `beginTx()` takes the mmap read lock first, then the meta lock; when the database is already closed it takes
+the error branch:
 
 ```go
 func (db *DB) beginTx() (*Tx, error) {
@@ -20,17 +21,16 @@ func (db *DB) beginTx() (*Tx, error) {
 
 	if !db.opened {
 		db.mmaplock.RUnlock()
-		return nil, ErrDatabaseNotOpen      // ← 漏了 db.metalock.Unlock()
+		return nil, ErrDatabaseNotOpen      // ← db.metalock.Unlock() is missing
 	}
 	...
 }
 ```
 
-`Close()` 之后 `db.opened == false`，第一次 `Begin(false)` 走进这个分支，
-**`metalock` 被永久占住**。此后任何 `Begin` / `Update` / `View` 都会阻塞在
-`metalock.Lock()` 上，整个数据库不可用。
+After `Close()` sets `db.opened == false`, the first `Begin(false)` takes this branch and **`metalock` is held for good**.
+Every later `Begin` / `Update` / `View` blocks at `metalock.Lock()`, and the whole database is unusable.
 
-修复把 `metalock` 提到最前，并在错误分支补上解锁：
+The fix moves `metalock` to the front and adds the unlock in the error branch:
 
 ```go
 	db.metalock.Lock()
@@ -38,31 +38,31 @@ func (db *DB) beginTx() (*Tx, error) {
 
 	if !db.opened {
 		db.mmaplock.RUnlock()
-		db.metalock.Unlock()                // ← 补上
+		db.metalock.Unlock()                // ← added
 		return nil, ErrDatabaseNotOpen
 	}
 ```
 
-## 复现方法
+## Reproduction Method
 
 ```bash
-bash run.sh 03 buggy    # 预期：第二次 Begin 卡死，运行时判定 deadlock
-bash run.sh 03 fixed    # 预期：两次 Begin 都正常返回 ErrDatabaseNotOpen
+bash run.sh 03 buggy    # expected: the second Begin hangs, the runtime declares deadlock
+bash run.sh 03 fixed    # expected: both Begin calls return ErrDatabaseNotOpen normally
 ```
 
-注意：**必须跑非 `-race` 版本**。`-race` 运行时会带后台线程，Go 的
-"all goroutines are asleep" 判定不会触发，只能靠超时杀进程。
+Note: **the non `-race` build must be used**. A `-race` runtime carries background threads, so Go's "all goroutines are
+asleep" decision never fires and only a timeout can kill the process.
 
-程序时序：Open → 建 bucket → `Close()` → `Begin(false)`（返回 ErrDatabaseNotOpen，
-但锁已泄漏）→ 再 `Begin(false)`。
+Program sequence: Open → create bucket → `Close()` → `Begin(false)` (returns ErrDatabaseNotOpen, but the lock is
+already leaked) → `Begin(false)` again.
 
-## 观测结果
+## Observed Results
 
-buggy（`../logs/b3_buggy_closed.log`）：
+buggy (`../logs/b3_buggy_closed.log`):
 
 ```
-[4] 第 1 次 Begin(false) 返回: database not open  <-- 期望 ErrDatabaseNotOpen
-[5] 第 2 次 Begin(false)，buggy 版本会卡死在这里 ...
+[4] 1st Begin(false) returned: database not open  <-- ErrDatabaseNotOpen expected
+[5] 2nd Begin(false), the buggy version hangs here ...
 fatal error: all goroutines are asleep - deadlock!
 
 goroutine 1 [semacquire]:
@@ -73,27 +73,27 @@ github.com/boltdb/bolt.(*DB).Begin(0xc82008e000, ...)
 	.../bolt/db.go:339 +0x60
 ```
 
-fixed（`../logs/b3_fixed_closed.log`）：
+fixed (`../logs/b3_fixed_closed.log`):
 
 ```
-[6] 第 2 次 Begin(false) 返回: database not open (耗时 127ns)
-结论: 未卡死
+[6] 2nd Begin(false) returned: database not open (took 127ns)
+conclusion: no hang
 ```
 
-## 补充说明：`remap` 路径没触发
+## Additional Note: the `remap` Path Was Not Triggered
 
-修复说明写的是 "Fix deadlock on remmap"，即 DB 增大触发 mmap 重映射时的死锁。
-另外写了 `-mode remap` 压测（4 个读事务持续持有 `mmaplock.RLock`，写事务不断写入
-256 KB 数据逼 DB 越过 mmap 阈值）：
+The fix message says "Fix deadlock on remmap", i.e. a deadlock when the DB grows and triggers an mmap remap. A
+`-mode remap` stress run was also written (4 read transactions holding `mmaplock.RLock` continuously while a write
+transaction kept writing 256 KB to push the DB past the mmap threshold):
 
 ```bash
 bash run.sh 03 buggy -mode remap -secs 20
 ```
 
-结果 8 秒 / 800+ 次写入都没有卡死（`../logs/b3_buggy_remap.log`）。读代码确认：
-这个快照里 `db.mmap()` 只取 `mmaplock`，写事务的 `metalock` 在 `beginRWTx` 返回前
-就已释放，提交 / allocate 阶段并不持有它，因此"写事务持 metalock 等 mmaplock、
-读事务持 mmaplock 等 metalock"的 ABBA 环不可能形成。
+Neither 8 seconds nor 800+ writes hung (`../logs/b3_buggy_remap.log`). Reading the code confirms it: in this snapshot
+`db.mmap()` takes only `mmaplock`, and the write transaction's `metalock` is already released before `beginRWTx` returns
+— it is not held during commit/allocation, so the ABBA cycle "write tx holds metalock while waiting for mmaplock, read
+tx holds mmaplock while waiting for metalock" cannot form.
 
-也就是说：同一个修复提交覆盖了多处问题，本快照上能确定性触发的是**错误分支漏解锁**
-这一处。
+That is: the same fix commit covers several problems, and the one deterministically triggerable on this snapshot is the
+**missing unlock in the error branch**.
