@@ -5,7 +5,7 @@
 - Basis: `2609_CS340_Research_Paper_Replication.pdf` (§1 report, §3 Git check) + `go-study.pdf` (ASPLOS'19)
 
 > **This is a snapshot as of `cc996c6`, not the current state.** The 11-18 and 11-21 batches have since closed
-> Table 6/7/9/10/11, Fig 2/3, the Table 3 ratio column and the 7 supplementary reproductions, so half of the ❌
+> Table 6/7/9/10/11, Fig 2/3, the Table 3 goroutine count and the 7 supplementary reproductions, so half of the ❌
 > below no longer hold. For current completeness see [`COMPLETION-STATUS.md`](COMPLETION-STATUS.md); this document
 > is kept as a record of "what was missing then".
 
@@ -44,6 +44,10 @@
 
 `report/` holds only 7 stage appendices — **no main report, and no English draft of any kind**.
 
+> **2026-12-03 — scope note.** The report and the deck are submitted through the course channel and are **not kept in
+> this repository by design**. The rows below therefore describe an out-of-repo deliverable, not a repository gap: they
+> are left as the audit snapshot they were, and nothing here is to be "filled in" with a PDF or slides.
+
 | # | Report requirement | State at the time | Verdict |
 |---|---|---|---|
 | B1 | Submitted in English, as PDF | none | ❌ |
@@ -74,18 +78,20 @@
 | Table 5 | two-dimensional classification (85/86, 105/66) | the original tables in `data/bug_table_{blocking,non_blocking}.csv` plus a recomputation | ✅ | — |
 | Table 6 | blocking cause distribution | no output table | ❌ | `04_stats_figures.py` missing |
 | Table 7 | blocking fix strategies + lift | none | ❌ | same, lift not computed |
-| Table 8 | deadlock detector 2/21 | only `boltdb-392/results/race_check.txt` (10/10) in the repository | 🟡 1/13 | local `ALL/11-18` had 6/13 measured (split by kind), **not pushed** |
+| Table 8 | deadlock detector 2/21 | only `boltdb-392/results/race_check.txt` (10/10) in the repository | 🟡 1/13 | 1/13 was the denominator **at the time of this snapshot**; the current document reports **1/6** because only the in-set real-repo row is comparable (see `COMPLETION-STATUS.md` §3) — the 5 minimal detections are all outside the paper's 41 and are no longer folded in |
 | Table 9 | non-blocking cause distribution | none | ❌ | statistics script missing |
 | Table 10 / 11 | non-blocking fix strategies + lift | none | ❌ | same |
 | Table 12 | `-race` 10/20 | etcd#4997 RACE 20/20, k8s#9926 RACE 20/20, grpc#1667 ×3 | 🟡 3/6 (later **5/9**, upstream 1/4 — see `COMPLETION-STATUS.md` §3) | lacked 100-run statistics and the first-hit index |
 | Fig 2 / Fig 3 | creation-site evolution over time | none | ❌ | the tail of P2 had not been plotted |
 | Fig 4 | bug lifetime | `report/appendix/p6_lifecycle.md` + `fig4_bug_lifetime.svg`, 63/171 bugs (3/6 applications) | ✅ reduced scale | missing the docker/k8s/cockroachdb applications (partial clones lack the local blobs) |
-| §4 | reproduce the 41 | **25 bug points** in the repository, of which **14 fall within the paper's 41** (blocking 10/21, non-blocking 4/20) | 🟡 14/41 | another 11 are outside the set and cannot fill the numerator |
+| §4 | reproduce the 41 | **25 bug points** in the repository, of which **14 fall within the paper's 41** (blocking 10/21, non-blocking 4/20) | 🟡 14/41 | another 11 are outside the set and cannot fill the numerator. Note the arithmetic: the "14 inside" = **11 already pushed** (listed below) **+ 3 etcd cases still local** at the time of writing |
 
-**Intersection of reproduced items with the paper's 41**:
+**Intersection of reproduced items with the paper's 41** (as pushed at `cc996c6` — 11 of the 14; the other 3 were the
+etcd cases still sitting in the local `ALL/11-18`):
 
-- Inside the set (11): boltdb#392, grpc#793, #1293, #1424, #1459, #1850, moby#17176, boltdb#341,
+- Inside the set (11 pushed here): boltdb#392, grpc#793, #1293, #1424, #1459, #1850, moby#17176, boltdb#341,
   boltdb@7fb06fee, grpc#1667, #1687
+- Inside the set, not yet pushed (3): etcd#4033, #4474, #6278
 - Outside the set (11): boltdb `defdb743c`, cockroachdb `1cc69980`, etcd#6873, etcd `double-lock`, k8s#62464,
   #20697, etcd#4997, grpc#1546, k8s#9926, docker `0d9e543`, Moby#16309
 
@@ -101,7 +107,7 @@
 | 4 | `04_stats_figures.py` and its outputs (Table 6/7/9/10/11 plus both lift sets) | the biggest blank in the paper comparison; pure statistics, half a day |
 | 5 | `setup_go_versions.sh` or a `Dockerfile` | A6: five Go versions were documented only verbally |
 | 6 | README gains "from scratch on a clean machine + expected output + runtime" | A5 |
-| 7 | the final report as an English PDF plus figures | all of B |
+| 7 | the final report as an English PDF plus figures | all of B — **out of scope here**: submitted through the course channel, not versioned in this repository |
 | 8 | tag `v1.0` | A1, save for last |
 
 ---

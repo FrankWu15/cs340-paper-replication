@@ -101,10 +101,10 @@ reason is in `code/cases/README.md`.
 
 | Content | Reason |
 |---|---|
-| `before/README.md` | a group-level description; one copy was made into `docs/original-group-README.md` for reference, and `11-14/README.md` is the new entry point |
+| `before/README.md` | a group-level description; one copy was made into `docs/archive/original-group-README.md` for reference (historical, banner-marked), and `11-14/README.md` is the new entry point |
 | `1240012318/README.md`, `2026-11-4-1552/README.md`, `2026-11-13/README.md` | stage-level overviews. Their conclusions are merged into the case READMEs and this master table; the three already contradicted each other, and keeping them would mean three sets of numbers |
 | `2026-11-13/results/README.md`, `code/cases/README.md` | indexes of the previous round's layout, superseded by `code/cases/README.md` and this file |
-| `2026-11-13/results/data/grpc_repro_summary.csv` | superseded by `results/data/repro_summary.csv` (19 rows) |
+| `2026-11-13/results/data/grpc_repro_summary.csv` | superseded by `results/data/repro_summary.csv` (35 rows over 33 directories) |
 | `2026-11-13/code/harness/README.md` | content merged into `code/harness/README.md` |
 | `1240011357/code/boltdb/README.md`, `code/grpc-go/README.md` | module-level notes duplicating `REPORT.md` and `case.md`; the target case READMEs were rewritten |
 | `1240012684/.gitattributes`, `non-blocking bugs/.gitignore` | repository-level git configuration, unrelated to the reproduction content |

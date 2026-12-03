@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""P0 stage: summarise environment and data preparation into out/p0_env_report.md.
+"""P0 stage: summarise environment and data preparation into results/out/p0_env_report.md.
 
 Inputs:
     $LOG_DIR/repos.tsv          produced by 00_setup_repos.sh / 00_pin_exact.sh
     data/bugs_master.csv        produced by 00_parse_artifact.py
     data/p0_artifact_checks.md  likewise
+    (both default to <project>/data; override with $DATA_DIR)
 
 Path resolution matches _paths.sh: environment variable > code/harness/local.env > in-project auto-detection.
 Moving to another machine needs no edit of this file.
@@ -51,10 +52,14 @@ def _repo_root() -> Path:
     return PROJECT / "repos"
 
 
-_load_local_env(REPRO / "local.env")
+_load_local_env(REPRO / "harness" / "local.env")
+for _p in sorted((REPRO / "harness").glob("*.local.env")):
+    _load_local_env(_p)
 
 REPO_ROOT = _repo_root()
-LOG_DIR = Path(os.environ.get("LOG_DIR") or REPRO / "logs")
+OUT_DIR = Path(os.environ.get("OUT_DIR") or PROJECT / "results" / "out")
+LOG_DIR = Path(os.environ.get("LOG_DIR") or OUT_DIR / "logs")
+DATA_DIR = Path(os.environ.get("DATA_DIR") or PROJECT / "data")
 BIN_DIR = Path(os.environ.get("BIN_DIR") or Path(os.environ.get("TMPDIR", "/tmp")) / "gcbugs-bin")
 
 _goast = BIN_DIR / ("goast.exe" if os.name == "nt" else "goast")
@@ -62,7 +67,8 @@ GOAST = Path(os.environ["GOAST"]) if os.environ.get("GOAST") else _goast
 TOOLCHAINS = {
     "modern": Path(os.environ.get("GO_MODERN") or (shutil.which("go") or "go")),
     "legacy": Path(os.environ.get("GO_LEGACY") or "(not configured)"),
-    "system": Path("C:/Program Files (x86)/Go/bin/go.exe"),
+    "system": Path(os.environ.get("GO_SYSTEM") or (
+        "C:/Program Files (x86)/Go/bin/go.exe" if os.name == "nt" else "/usr/local/go/bin/go")),
 }
 
 
@@ -91,7 +97,7 @@ def run_static(repo: Path) -> dict | None:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tsv", default=str(LOG_DIR / "repos.tsv"))
-    ap.add_argument("--out", default=str(REPRO / "out" / "p0_env_report.md"))
+    ap.add_argument("--out", default=str(OUT_DIR / "p0_env_report.md"))
     ap.add_argument("--static", action="store_true", help="also run goast over every repository")
     args = ap.parse_args()
 
@@ -102,7 +108,7 @@ def main() -> int:
             rows = list(csv.DictReader(fh, delimiter="\t"))
 
     master = []
-    mf = REPRO / "data" / "bugs_master.csv"
+    mf = DATA_DIR / "bugs_master.csv"
     if mf.exists():
         with mf.open(encoding="utf-8-sig") as fh:
             master = list(csv.DictReader(fh))

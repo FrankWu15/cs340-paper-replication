@@ -2,8 +2,11 @@
 
 > Covers Table 8 (paper §5.3, the built-in deadlock detector) and Table 12 (paper §6.3, the `-race` detection rate).
 > This document answers exactly two questions: **which bugs to test**, and **what each test measures**.
-> The skeleton CSV is `results/data/p5_checklist.csv` (19 rows; fields are filled per row, empty columns await a run).
-> Paths such as `code/cases/...` and `code/harness/...` are relative to `ALL/11-14` (where the 19 reproduced cases live; this batch, 11-18, contributes only the three etcd ones).
+> The skeleton CSV is `results/data/p5_checklist.csv` (**22 rows** as of 2026-12-02: 13 blocking bug points + 9
+> non-blocking; 20 of them carry measurements (19 `done`, 1 `partial`), 2 are `todo`, and the six in-set etcd
+> blocking cases are not yet listed at all).
+> All paths in this document (`code/cases/...`, `code/harness/...`) are **relative to the repository root**. The older
+> `ALL/11-14` layout this file was written in no longer exists; see `docs/MIGRATION.md` for the mapping.
 
 ---
 

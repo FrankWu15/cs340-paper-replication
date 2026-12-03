@@ -101,8 +101,8 @@ Raw logs are in `results/logs/`: `boltdb_341_buggy/fixed.log` (verdict output),
 `boltdb_7fb06_buggy_last.log` (the panic scene).
 
 ```bash
-bash code/repro/scripts/08_repro_boltdb.sh          # 10-round statistics by default
-REPRO_ITERS=20 bash code/repro/scripts/08_repro_boltdb.sh
+bash code/harness/08_repro_boltdb.sh          # 10-round statistics by default
+REPRO_ITERS=20 bash code/harness/08_repro_boltdb.sh
 ```
 
 Prerequisites: `$GOPATH/src/github.com/boltdb/bolt` (with `.git`) plus `github.com/stretchr/testify@v1.2.2`. The

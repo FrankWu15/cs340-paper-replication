@@ -11,6 +11,12 @@
 > The paper's method and argument are unchanged; a【Status】note is appended to each section, and the flow diagram,
 > step numbers and acceptance checklist are marked.
 >
+> ⚠️ **Historical snapshot — do not quote as current state.** The 【Status】 marks are frozen at 2026-11-17, before the
+> 11-18 / 11-21 / 11-25 / 11-28 batches. Sentences further down such as "3 fully completed", "Table 12 0/20" or
+> "Fig 4 not done" were true then and are false now. For current status use `docs/COMPLETION-STATUS.md`; for the
+> per-case truth use `results/data/repro_summary.csv`. What is still current here is the *method* — how each
+> experiment is defined and why it is done that way.
+>
 > `✅ done and re-checkable` · `🟡 partly done` · `⬜ not started` · `❌ out of scope`
 >
 > What was checked is the unified delivery directory `output/ALL/11-14/` (identical to the GitHub remote `main`,
@@ -59,7 +65,7 @@ below is execution-level completeness.
 
 | Stage | Planned output | State | Measured numbers / note |
 |---|---|---|---|
-| P0 environment and data | 6 repositories pinned, artifact parsed | ✅ | 6/6 commit counts with zero deviation (816 / 14101 / 2528 / 35149 / 29485 / 65684); `bugs_master.csv` 171 rows, `artifact_manifest.csv` 169 patches, `repro_targets.csv` 41 rows, `feasibility_44.csv` 44 rows |
+| P0 environment and data | 6 repositories pinned, artifact parsed | ✅ | 6/6 commit counts with zero deviation (816 / 14101 / 2528 / 35149 / 29485 / 65684); `bugs_master.csv` 171 rows, `artifact_manifest.csv` 169 patches, `repro_targets.csv` 44 rows / 41 bugs, `feasibility_44.csv` 44 rows |
 | P1 collection and classification | 3211 candidates, 171 manual adjudications, Table 5, kappa | 🟡 | four matching conventions for the keywords were all measured; the title convention gives 3,105 (−3.3%), inside ±10%, but the candidate list was never committed; **manual adjudication and kappa deliberately not done**, classification labels all taken from the artifact (see §0.6); Table 5 recomputed 85/86, 105/66 identical cell by cell |
 | P2 static measurement | Table 2, Table 4, Fig 2/3, gRPC-C comparison | 🟡 | Table 2 mean deviation 4.5% (grpc-go 0.909, exceeding the paper's upper bound 0.83 by 9.5%); both Table 4 conclusions hold (Mutex on top, chan at 18%~43%); Once/atomic judged not comparable; **Fig 2/3 not done**; **gRPC-C comparison not done** |
 | P3 dynamic measurement | Table 3 | ⬜ | no script, no `dynamic.csv`, no `ping_pong` or `qps_unconstrained` anywhere in the repository |
@@ -460,7 +466,7 @@ The 19 reproduced (`code/cases/`, one self-contained directory per bug: README +
 (`case, category, repo, bug_id, fix_commit, buggy_basis, trigger, buggy_verdict, fixed_verdict, owner, evidence`),
 with the verdicts written as prose such as "deadlock 10/10". P5 needs to group by behaviour to compute detection
 rates, and P6 needs to compute cross-tabulations — both must read numeric columns. **Without those fields, the P5 / P6
-scripts cannot be written.** Filling them in takes about half an hour (19 rows, fields copied from each case README).
+scripts cannot be written.** Filling them in takes about half an hour (19 rows at the time of writing; 35 as of 2026-12-02, fields copied from each case README).
 
 ---
 
@@ -551,7 +557,7 @@ self-contained directory per bug (`code/cases/{blocking,non-blocking}/<bug>/`), 
 code, raw logs and screenshots together. The file-by-file cross-reference is `docs/MIGRATION.md`.
 
 - **Four scripts exist and are in use but were not in the plan**: `03_compare_paper.py` (comparison against the paper's numbers), `06_feasibility.py` (grading the 44 feasibility rows), `07_audit_bug_table.py` (health check of the label tables), `check_pins.py` (verifying the 6 repository pins).
-- **`data/` actually holds 8 files**, not the 2 above: also `bug_table_application.csv` (Table 1), `bug_table_blocking.csv` (85 rows), `bug_table_non_blocking.csv` (86 rows), `repo.lock.tsv` (the 6 exact commits), `repro_targets.csv` (41 rows), `feasibility_44.csv`.
+- **`data/` actually holds 8 files**, not the 2 above: also `bug_table_application.csv` (Table 1), `bug_table_blocking.csv` (85 rows), `bug_table_non_blocking.csv` (86 rows), `repo.lock.tsv` (the 6 exact commits), `repro_targets.csv` (44 rows / 41 bugs), `feasibility_44.csv`.
 - **P4's driver changed shape**: the plan imagined one all-purpose `05_repro.sh`; in practice it split into a generic `code/harness/p4_case.sh` plus one `run.sh` per case (because every bug's verdict signal differs, and the all-purpose template became more convoluted, not less).
 
 ---

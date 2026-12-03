@@ -8,7 +8,7 @@
 
 ## 0. A Fact That Must Go into the Report
 
-**The paper does not report its experimental environment.** The full text (`out/paper_text.txt`) says only:
+**The paper does not report its experimental environment.** The full text (extracted locally as `paper_text.txt`, not committed) says only:
 
 > "To reproduce a bug, we rolled the application back to the buggy version, built the buggy version, and ran the built program using the bug-triggering input described in the bug report."
 

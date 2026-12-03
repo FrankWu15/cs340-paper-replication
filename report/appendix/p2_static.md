@@ -1,6 +1,6 @@
 # P2 · Static Measurement and Comparison with the Paper's Table 2/4
 
-Tool: `code/repro/tools/goast` (`go/ast` traversal, not regular expressions). Source only, no programs run.
+Tool: `code/tools/goast` (`go/ast` traversal, not regular expressions). Source only, no programs run.
 Corresponds to the paper's Table 2 (goroutine creation sites) and Table 4 (concurrency primitive usage).
 
 ## 1. Definitions (back-derived from the paper's numbers, not guessed)

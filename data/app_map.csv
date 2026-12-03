@@ -1,0 +1,11 @@
+raw,canonical,display,appears_in,note
+Docker,docker,Docker,bug_table_blocking.csv; bug_table_non_blocking.csv,artifact label kept verbatim (capital D)
+docker,docker,Docker,repro_targets.csv; feasibility_44.csv; bugs_master.csv; bug_lifetime.csv; fig23_compare.csv; evolution_primitive_usage.csv; artifact_manifest.csv,
+Kubernetes,kubernetes,Kubernetes,bug_table_blocking.csv; bug_table_non_blocking.csv,artifact label kept verbatim (capital K); the 3 rows spelled lowercase in the blocking table are the docker-era ones
+kubernetes,kubernetes,Kubernetes,repro_targets.csv; feasibility_44.csv; bugs_master.csv; bug_lifetime.csv; fig23_compare.csv; evolution_primitive_usage.csv; artifact_manifest.csv,
+Cockroachdb,cockroachdb,CockroachDB,bug_table_blocking.csv,artifact label kept verbatim (lower-case b)
+cockroachdb,cockroachdb,CockroachDB,repro_targets.csv; feasibility_44.csv; bugs_master.csv; bug_lifetime.csv; fig23_compare.csv; evolution_primitive_usage.csv; artifact_manifest.csv,
+grpc,grpc-go,gRPC-Go,bug_table_blocking.csv; bug_table_non_blocking.csv,artifact label kept verbatim; the repository name is grpc/grpc-go
+grpc-go,grpc-go,gRPC-Go,repro_targets.csv; feasibility_44.csv; bugs_master.csv; bug_lifetime.csv; fig23_compare.csv; evolution_primitive_usage.csv; artifact_manifest.csv; repo.lock.tsv,
+boltdb,boltdb,BoltDB,all tables,
+etcd,etcd,etcd,all tables,

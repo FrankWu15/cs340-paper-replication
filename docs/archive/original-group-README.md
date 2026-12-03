@@ -1,3 +1,7 @@
+<!-- ARCHIVED 2026-12-02: this is the pre-merge group README, kept only for provenance.
+     It describes the old per-student-ID layout and is NOT current. The current entry point is /README.md,
+     and the relocation mapping is docs/MIGRATION.md. Do not quote numbers from this file. -->
+
 # CS340 Research Paper Replication
 
 Macau University of Science and Technology, CS340 Research Paper Replication (AY 2026–2027)

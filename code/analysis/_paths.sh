@@ -9,19 +9,31 @@
 #   source "$(dirname "${BASH_SOURCE[0]}")/_paths.sh"
 #   echo "$REPO_ROOT"   # upstream repository directory (repos/ or 6app/, either is accepted)
 #
-# Machine-specific settings (Go toolchain, binary directory) live in code/harness/local.env or *.local.env, which is not versioned.
-# See code/harness/local.env for the template.
+# Machine-specific settings live in the TRACKED template code/harness/local.env; personal values go into a sibling
+# *.local.env (e.g. me.local.env), which .gitignore excludes. Loading order is template -> personal, so personal wins.
 
 set -u
 
 _HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPRO_DIR="$(cd "$_HERE/.." && pwd)"
-PROJECT_DIR="$(cd "$REPRO_DIR/.." && pwd)"
+REPRO_DIR="$(cd "$_HERE/.." && pwd)"          # code/
+PROJECT_DIR="$(cd "$REPRO_DIR/.." && pwd)"    # repository root
 
-# Machine-specific overrides (optional)
-if [[ -f "$REPRO_DIR/local.env" ]]; then
-  # shellcheck disable=SC1091
-  source "$REPRO_DIR/local.env"
+# Machine-specific overrides: harness template, then this directory's template, then one personal file.
+for _env in "$REPRO_DIR/harness/local.env" "$_HERE/local.env"; do
+  [[ -f "$_env" ]] && { # shellcheck disable=SC1090
+    source "$_env"; }
+done
+_personal_env=""
+if [[ -n "${LOCAL_ENV:-}" && -f "${LOCAL_ENV}" ]]; then
+  _personal_env="$LOCAL_ENV"
+else
+  for _cand in "$REPRO_DIR/harness"/*.local.env "$_HERE"/*.local.env; do
+    [[ -f "$_cand" ]] && { _personal_env="$_cand"; break; }
+  done
+fi
+if [[ -n "$_personal_env" ]]; then
+  # shellcheck disable=SC1090
+  source "$_personal_env"
 fi
 
 # ---- upstream repository directory: by default under the project root, avoiding the "must be called repos" assumption ----
@@ -39,11 +51,12 @@ if [[ -z "${REPO_ROOT:-}" ]]; then
 fi
 
 # ---- other directories -------------------------------------------------------
-LOG_DIR="${LOG_DIR:-$REPRO_DIR/logs}"     # pin tables, clone logs
-OUT_DIR="${OUT_DIR:-$REPRO_DIR/out}"      # reports and intermediate results
-DATA_DIR="${DATA_DIR:-$REPRO_DIR/data}"   # parsed data tables
-# binaries no longer default to the Desktop: a self-built exe in Desktop triggers winapi error #5 on Windows
-BIN_DIR="${BIN_DIR:-${TMPDIR:-/tmp}/go-concurrency-bugs-bin}"
+# Defaults match run.sh and the documented layout: results/out/ is gitignored, data/ is tracked.
+LOG_DIR="${LOG_DIR:-$PROJECT_DIR/results/out/logs}"   # pin tables, clone logs
+OUT_DIR="${OUT_DIR:-$PROJECT_DIR/results/out}"        # reports and intermediate results
+DATA_DIR="${DATA_DIR:-$PROJECT_DIR/data}"             # parsed data tables
+# <project>/bin is gitignored; never default to the Desktop (a self-built exe there triggers winapi error #5 on Windows)
+BIN_DIR="${BIN_DIR:-$PROJECT_DIR/bin}"
 
 # ---- Go toolchain: fall back to the go on PATH when unspecified ---------------
 GO_MODERN="${GO_MODERN:-$(command -v go 2>/dev/null || true)}"

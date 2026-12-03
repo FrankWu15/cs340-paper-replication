@@ -1,6 +1,11 @@
 # Experiment Completion Status (experiments only; report format and repository management excluded)
 
-- Snapshot: `origin/main` = `941159b` (2026-11-21; on 11-21 three etcd cases went into `code/cases/blocking/`, the statistics scripts into `code/analysis/`, and the tables into `data/`; on the same day 7 supplementary cases were filed into `code/cases/` under blocking/non-blocking)
+- Snapshot anchor: `origin/main` = `941159b` (2026-11-21) — the layout and the case set are frozen at that commit. The
+  **measured results in this file run through 2026-11-28** (the 11-25 `-race` batch and the 11-28 `boltdb#341` re-run),
+  so the commit date below is an anchor, not the last content date; treat `results/data/repro_summary.csv` as the single
+  authoritative source for per-case verdicts.
+  On 11-21 three etcd cases went into `code/cases/blocking/`, the statistics scripts into `code/analysis/`, and the
+  tables into `data/`; on the same day 7 supplementary cases were filed into `code/cases/` under blocking/non-blocking.
 - Scope: the experimental activities the paper *Understanding Real-World Concurrency Bugs in Go* (ASPLOS'19) reports for itself
 - Note: this document answers only "which experiments the paper ran and how far we got"; it does not cover non-experimental items such as v1.0, LICENSE, commit attribution or report writing
 
@@ -63,13 +68,13 @@ the tests or initialisation themselves, and 1–100 `-race` rounds produced 0 re
 | 6  | Reproducing the bugs | §4, 41 targets | **35 bug points** in the repository, **24 within the paper's 41**, 11 outside the set | 🟡 24/41, 35 in repo |
 | 7  | Goroutine creation sites | Table 2 | `p2_static.md`, mean deviation 4.5% in the Total column | ✅ |
 | 8  | gRPC-C thread creation sites | §3.1 comparison | Measured on v1.10.0 source: **5** creation sites on the core path, 147.1K lines, 0.034/KLOC, matching the paper's 5 / 0.03 | ✅ |
-| 9  | Dynamic creation-site measurement | Table 3 | Three measured groups on the Go side: 1000 concurrency → **1019 goroutines**, ÷ the paper's ratio 201.46 = 5.06 (C thread pool: 5 threads), self-consistent; the lifetime column cannot be aligned | 🟡 ratio column replicated |
+| 9  | Dynamic creation-site measurement | Table 3 | Go side measured at three concurrency levels: 1000 concurrency → **1019 goroutines / 7 threads = 145.57**, against the paper's client ratio **201.46** (**−27.7%**). The C side never built, so the ratio's denominator is the paper's, not ours; the lifetime column cannot be aligned either | 🟡 **not** replicated — numerator measured, denominator borrowed |
 | 10 | Concurrency primitive usage | Table 4 | `p2_static.md` §4, Mutex total deviation +1.8% | ✅ |
 | 11 | gRPC-C primitive comparison | 746 vs 786 | `report/appendix/grpc_c_vs_go.md`: C side v1.11/v1.12 **exactly 746**, 5.51/KLOC; Go side 771 (−1.9%), 8 primitive classes | ✅ |
-| 12 | Primitive ratio evolution (Fig 2/3) | Fig 2 / Fig 3 | `report/appendix/fig23_evolution.md` + two SVGs: 6 applications × 14 quarters, per-point deviation 0.5–3.3 pp; etcd drift −12.9 pp | ✅ |
+| 12 | Primitive ratio evolution (Fig 2/3) | Fig 2 / Fig 3 | `report/appendix/fig23_evolution.md` + two SVGs: 6 applications × 14 quarters (CockroachDB 13 points, 83 in total); **per-application mean** deviation 0.5–3.3 pp on the shared-memory side (0.7–3.2 pp on message-passing), worst single point 8.2 pp; etcd drift −12.9 pp | ✅ |
 | 13 | Blocking cause distribution | Table 6 | `05_stats_figures.py` → `data/tables/table6_blocking_cause_app.csv`, 6×6 identical to the paper | ✅ |
 | 14 | Blocking fix strategies + lift | Table 7 | Same script, Table 7 identical cell by cell; lift Mutex×Moves **1.52**, Chan×Adds **1.42**, same as the paper | ✅ |
-| 15 | Built-in deadlock detector | Table 8, 2/21 | `docs/P5-CHECKLIST.md` + `results/data/p5_checklist.csv` | 🟡 6/11 detected (see §3) |
+| 15 | Built-in deadlock detector | Table 8, 2/21 | `docs/P5-CHECKLIST.md` + `results/data/p5_checklist.csv` | 🟡 **1/6** on the comparable (in-set, real-repo) row; the 5/5 outside the set is not counted (see §3) |
 | 16 | Non-blocking cause distribution | Table 9 | Same script, 6×6 identical cell by cell | ✅ |
 | 17 | Non-blocking fix strategies + lift | Table 10 / 11 | Table 10 and 11 identical cell by cell; lift anon.×Data Private **2.23**, chan×Moves **2.21**, same as the paper | ✅ |
 | 18 | `-race` detection rate | Table 12, 10/20 | 9 measured, 5 detected (upstream 4 measured, 1 detected) | 🟡 5/9 (upstream 1/4, see §3) |
@@ -81,21 +86,37 @@ the tests or initialisation themselves, and 1–100 `-race` rounds produced 0 re
 
 ## 3. P5 Detector Measurement Detail
 
-### Table 8 (built-in deadlock detector, 17 blocking points)
+### Table 8 (built-in deadlock detector)
+
+The denominator this section is usually quoted with — "17 blocking points" — is the number of **in-set** blocking bugs
+we reproduced, not the number of cases that went through the detector. Those are two different sets, and mixing them
+inflates both the numerator and the denominator. The table below keeps them apart.
+
+**Inside the paper's 41** (the 17 in-set blocking reproductions):
 
 | Class | Measured | Detected | Note |
 | ------------------------ | -: | ----: | ----------------------------------------------- |
 | `real-repo` (linked to real source / official tests) |  6 | **1** | Only boltdb-392; grpc 793/1293/1424/1459/1850 all silent |
-| `minimal` (our own minimal reimplementation) |  5 | **5** | cockroachdb, etcd#6873×2, k8s#62464/#20697 |
-| Total | 11 |     6 | 6 not measured: `boltdb-begin-lock-leak`, `moby-17176`, plus `moby-8909`, `moby-256`, `moby-27782`, `kubernetes-30872` added on 11-21 |
+| `minimal` in-set | 0 | 0 | none of the in-set blocking cases is minimal |
+| **Subtotal (comparable with the paper's 21)** | **6** | **1** | **1/6** |
+| Not measured, in-set | 11 | — | etcd#4033/#4474/#4679/#5509/#6278/#6937 (absent from `p5_checklist.csv`), moby#17176 (`todo`), moby#8909/#256/#27782 and k8s#30872 (added 11-21, never run) |
+
+**Outside the paper's 41** (supplementary blocking cases — never comparable, never counted):
+
+| Class | Measured | Detected | Note |
+| ------------------------ | -: | ----: | ----------------------------------------------- |
+| `minimal` out-of-set | 5 | **5** | `cockroachdb-1cc69980`, `etcd#6873` ×2, `k8s#62464`/`#20697` ×2 |
+| Not measured, out-of-set | 2 | — | `boltdb-begin-lock-leak`, `moby-0d9e543` |
+| **Subtotal** | **5** | **5** | **not a replication of 2/21 — different programs** |
+
+Repository totals: 24 blocking bug points, 11 measured, 6 detected. The headline for cross-study comparison remains
+**1/6** on the real-repo row; the 5 out-of-set detections only prove that our own reproduction bodies really do
+deadlock, which is a statement about our code, not about Go's detector on real programs.
 
 The 4 blocking cases added on 11-21 have **no detector evidence and enter neither the numerator nor the
 denominator**. Their `VERDICT: DEADLOCK` was decided by an **external timeout** on the driver side (no return
 within 3–5 s), and the logs contain no `all goroutines are asleep - deadlock!` — the label is the same, the
 criterion is not. If `moby-8909` and `moby-256` report once re-measured, only then may they join the `real-repo` row.
-
-How this converses with the paper's 2/21: only the `real-repo` row is comparable, i.e. **1/6**. The `minimal` 5/5
-only proves that the reproduction bodies really do deadlock; it does not count as "Go caught a real bug".
 
 The five grpc deadlocks **do hold** (provable from SIGQUIT stacks), and the reason none is reported has been
 confirmed empirically: `checkdead()` requires every goroutine to be asleep with no timers pending and no netpoll
@@ -190,15 +211,20 @@ Two points recorded as found:
 
 On the experimental side the work completed is "**static measurement + partial reproduction + two detector
 experiments + two time-series figures + five statistical tables + two cross-language comparisons**": nine tables
-(Table 1/2/4/5/6/7/9/10/11) are deliverable, six of them identical to the paper cell by cell; 24/41 targets
+(Table 1/2/4/5/6/7/9/10/11) are deliverable, six of them match the paper — five by cell-by-cell assertion in the
+script (Table 6/7/9/10/11) and Table 5 by recomputation from the artifact's own labels; 24/41 targets
 reproduced (35 bug points in the repository, of which the 7 added on 11-21 split into 2 real-repo and 5 minimal);
-Table 8 and Table 12 have measurements on smaller denominators; Fig 4 is produced (63/171 bugs); Fig 2/3 are
-produced (6 applications × 14 quarters); Table 3's ratio column is replicated; and the gRPC-C vs gRPC-Go primitive
-comparison is in place (746 exact hit).
+Table 8 and Table 12 have measurements on smaller denominators (Table 8's comparable row is 1/6, not 6/11); Fig 4 is
+produced (63/171 bugs); Fig 2/3 are produced (6 applications × 14 quarters, CockroachDB 13 points); the gRPC-C vs
+gRPC-Go primitive comparison is in place (746 exact hit).
+
+Table 3 is the one item that must be stated as a **non**-replication: the Go-side numerator was measured (145.57) but
+the C side never built, so the ratio cannot be compared and no equality with 201.46 should be claimed.
 
 What is genuinely missing reduces to three **definitional** issues, not work left undone:
 
-1. Table 3's lifetime column cannot be aligned in definition (see `report/appendix/table3_dynamic.md`);
+1. Table 3 cannot be aligned at all: the lifetime column differs in definition, and the ratio column lacks a measured
+   denominator because the C side does not build (see `report/appendix/table3_dynamic.md`);
 2. Table 8's real-repo denominator is only 6 (the 5 minimal cases cannot be mixed in, and the 4 added on 11-21 are
    unmeasured);
 3. CockroachDB's shape does not match in Fig 2/3 (MAE 3.3 pp, r≈0), the same phenomenon as its Total −18% in Table 4.

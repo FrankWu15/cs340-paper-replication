@@ -30,9 +30,12 @@ C-side thread count:
 | **qps_unconstrained** | **1000** | **client** | **1019** | **7** | **201.46** | **5.06** |
 | qps_unconstrained | 1000 | server | 14 | 8 | 6.36 | 2.20 |
 
-**Client side is self-consistent**: the paper's 201.46 ratio only holds with about 1000 Go-side goroutines
-(1019 / 201.46 = 5.06, and gRPC-C's default server/client thread pool is exactly 5 threads). That also shows the
-paper's `qps_unconstrained` used about 1000 concurrency.
+**Client side is consistent only if the denominator is assumed**: 1019 / 201.46 = 5.06, i.e. the paper's ratio
+implies about 5 C threads for our measured goroutine count, which matches gRPC-C's documented 5-thread pool. This is a
+*consistency check, not a measurement*: the C side was never built (§1), so the 5 is taken from gRPC-C's
+configuration rather than counted here. What we actually measured is the Go-to-Go ratio, 1019 / 7 = **145.57**, which
+is 27.7% below the paper's 201.46 — a different denominator, so the two are not directly comparable. Do not describe
+the ratio column as replicated.
 
 **Server side reads low**: 14 / 6.36 = 2.20, implying the paper saw about 2.9 times our goroutine count (roughly
 38–40). The reason is clear — gRPC-Go's server does not start a goroutine per RPC; a unary request is handled
@@ -61,9 +64,10 @@ Three pieces of evidence:
 2. **The sampling method structurally underweights short-lived goroutines**: it sees only "still alive", never "already dead". Accurate average lifetime requires runtime trace's `GoCreate`/`GoEnd` events, and Go 1.10 has no machine-readable official parser.
 3. **The paper's RPS order of magnitude must be far below ours**: local loopback with a 1-byte payload measures 3,940 RPS, 157,000 RPCs in 40 seconds. At one goroutine per RPC the average lifetime would be 4.6 ms, 0.013% of 35 seconds — four orders of magnitude below the paper. To reach 63~77% the paper must have been at low RPS (hundreds of milliseconds between RPCs) or weighting per goroutine rather than per time.
 
-So this item is booked as a **partial replication**: the ratio column (Table 3's left half) is verified at 1000
-concurrency, and the lifetime column (right half) reports measurements with a deviation analysis rather than faking an
-alignment.
+So this item is booked as a **partial replication**: the Go-side goroutine count is measured and is consistent with
+the paper's ratio under gRPC-C's documented 5-thread pool, but the ratio column (Table 3's left half) is **not
+independently reproduced** — its denominator is borrowed, not measured. The lifetime column (right half) reports
+measurements with a deviation analysis rather than faking an alignment.
 
 ## 4. Reproduction
 

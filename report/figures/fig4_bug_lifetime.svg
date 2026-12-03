@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 430" width="760" height="430" font-family="Helvetica,Arial,sans-serif">
+<title>Figure 4 - bug lifetime CDF by cause group</title>
+<desc>Cumulative distribution of bug lifetime (fix commit date minus bug-introducing commit date) by cause group, 63 of the paper's 171 bugs across three applications.</desc>
 <rect width="760" height="430" fill="#ffffff"/>
 <text x="30" y="34" font-size="17" font-weight="bold" fill="#1a202c">Figure 4. Bug life time: CDF by cause group</text>
 <text x="30" y="55" font-size="12" fill="#4a5568">life time = fix commit date - bug-introducing commit date (B-SZZ, first parent)</text>

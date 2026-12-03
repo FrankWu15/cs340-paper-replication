@@ -6,6 +6,12 @@
 
 ---
 
+> **Scope note added 2026-12-02.** This is a *single-case* report written on 2026-11-05, when boltdb#392 was the
+> only reproduced case. Statements below such as "we do not reproduce Figure 4 / Table 4 / the non-blocking
+> study" describe that moment, **not the repository today** — all of those have since been produced. For
+> project-level status use the root `README.md` and `docs/COMPLETION-STATUS.md`; the 40-trial measurement and the
+> 75-second wall clock in this file are still the authoritative record for this case.
+
 ## 1. Introduction and Claims
 
 ### 1.1 Paper and problem

@@ -1,8 +1,9 @@
 # Placement Guide — Where Each Kind of File Belongs
 
-> Applies to `11-14/` and every organised revision after it. Group members should check this page before committing,
-> and agents before generating files. For the history of relocations see [MIGRATION.md](MIGRATION.md); this page
-> states **rules**, not a changelog.
+> Applies to the repository root and every organised revision after 2026-11-14 (the pre-merge local folder `11-14/`
+> was promoted to the root; see [MIGRATION.md](MIGRATION.md) for the mapping). Group members should check this page
+> before committing, and agents before generating files. For the history of relocations see
+> [MIGRATION.md](MIGRATION.md); this page states **rules**, not a changelog.
 
 ## Four Hard Rules
 
@@ -20,7 +21,7 @@
 
 ```mermaid
 graph TD
-    ROOT["11-14/"]
+    ROOT["repository root"]
     ROOT --> CODE["code/ executable"]
     ROOT --> DATA["data/ cross-case tables"]
     ROOT --> DOCS["docs/ process and conventions"]
@@ -32,17 +33,17 @@ graph TD
     CODE --> TOOLS["tools/goast static statistics"]
     CODE --> CASES["cases/"]
 
-    CASES --> BLK["blocking/ 13 cases · hang/timeout"]
-    CASES --> NBLK["non-blocking/ 6 cases · only visible under -race or on crash"]
+    CASES --> BLK["blocking/ 24 bug points in 22 dirs · hang/timeout"]
+    CASES --> NBLK["non-blocking/ 11 bugs in 11 dirs · only visible under -race or on crash"]
     BLK --> ONE["repo-id/ self-contained"]
     NBLK --> ONE
 
     DOCS --> DOC1["MIGRATION.md relocation cross-reference"]
     DOCS --> DOC2["PLACEMENT.md this page"]
-    REPORT --> APP["appendix/ five P0–P4 documents"]
+    REPORT --> APP["appendix/ eleven experiment write-ups"]
     REPORT --> FIG["figures/ cross-case summary figures"]
-    RESULTS --> RD["data/repro_summary.csv 19 rows"]
-    RESULTS --> RL["logs/ empty placeholder .gitkeep"]
+    RESULTS --> RD["data/repro_summary.csv 35 rows / 33 dirs"]
+    RESULTS --> RL["logs/p5-1118 P5 SIGQUIT evidence"]
     RESULTS --> RS["shots/ empty placeholder .gitkeep"]
 ```
 
@@ -53,15 +54,15 @@ graph TD
 | `code/analysis/` | P0–P2 pipeline: `01_mine_commits.py` (commit mining), `02_static_metrics.py` (AST statistics), `03_compare_paper.py` (comparison with the paper), `06_feasibility.py` (feasibility screening), `07_audit_bug_table.py` (audit), `check_pins.py`, plus `_paths.sh` and `local.env` | reproduction code for any single bug |
 | `code/harness/` | replication drivers: `p4_case.sh` (tier A official tests), `p4_probe.sh` (tier B probes), `p4_deps.sh`, `p4_grpc_logs.sh`, `08_repro_boltdb.sh`, `00_setup_repos.sh`, `00_pin_exact.sh`, `xu_boltdb_*.sh`, `_paths.sh`, `local.env`, `Makefile`, `run.sh` | patches or probes specific to one bug (those go to that case's `patches/`, `probe/`) |
 | `code/tools/` | `goast/main.go`: the small Go AST statistics tool | one-off scripts |
-| `code/cases/blocking/` | hang / timeout class, 13 cases across 11 directories | non-blocking bugs |
-| `code/cases/non-blocking/` | data race / mid-run crash class, 6 cases in 6 directories | blocking bugs |
+| `code/cases/blocking/` | hang / timeout class, 24 bug points across 22 directories (two directories hold two bugs each) | non-blocking bugs |
+| `code/cases/non-blocking/` | data race / mid-run crash class, 11 bugs in 11 directories | blocking bugs |
 | `data/` | `repro_targets.csv` (41 targets), `feasibility_44.csv` (44 feasibility rows), `bugs_master.csv`, `bug_table_{blocking,non_blocking,application}.csv`, `repo.lock.tsv` (pinned commits), `artifact_manifest.csv` | a single bug's `statistics.csv` / `summary.csv` (those go to the case's `results/`), any `.log` |
-| `docs/` | process documentation: this page, `MIGRATION.md`, `original-group-README.md` | report body text (→ `report/`), data tables (→ `data/`) |
+| `docs/` | process documentation: this page, `MIGRATION.md`, and `archive/original-group-README.md` (historical, banner-marked) | report body text (→ `report/`), data tables (→ `data/`) |
 | `report/` | the group-level report shell | a single case's `report.md` (→ inside the case) |
-| `report/appendix/` | `p0_repo_pin.md`, `p1_limitation.md`, `p2_static.md`, `p4_feasibility.md`, `p4_repro_boltdb.md`, `xu-1357-report.md` + `xu-1357-summary.csv` | per-case mechanism analysis (→ case README) |
+| `report/appendix/` | `p0_repo_pin.md`, `p1_limitation.md`, `p2_static.md`, `p4_feasibility.md`, `p4_repro_boltdb.md`, `p6_lifecycle.md`, `table3_dynamic.md`, `tables_6_11.md`, `fig23_evolution.md`, `grpc_c_vs_go.md`, `xu-1357-report.md` (+ `xu-1357-summary.csv`) — eleven write-ups, index in `report/README.md` | per-case mechanism analysis (→ case README) |
 | `report/figures/` | summary figures assembled **across cases** | figures using data from a single bug (→ that case's `results/figures/`) |
-| `results/data/` | `repro_summary.csv`: the buggy / fixed master table for 19 bugs | the detail of individual runs |
-| `results/logs/` | **only `.gitkeep`** | any log. Logs travel with their case |
+| `results/data/` | `repro_summary.csv`: the buggy / fixed master table for 35 bug points | the detail of individual runs |
+| `results/logs/` | `p5-1118/` — the P5 detector's 16 cross-case SIGQUIT files, which have no single owning case | any other log. Per-case logs travel with their case |
 | `results/shots/` | **only `.gitkeep`** | any screenshot. Screenshots travel with their case |
 
 > Keeping `results/logs/` and `results/shots/` empty is **deliberate**: the slots exist as a signpost telling you not
@@ -121,7 +122,7 @@ graph TD
 
 | Dilemma | Criterion |
 |---|---|
-| Logs in the case or in `results/logs/` | **always in the case**. The two top-level directories are empty placeholders; anything written there is not a deliverable |
+| Logs in the case or in `results/logs/` | **always in the case**. `results/logs/` holds only the cross-case P5 evidence under `p5-1118/`; `results/shots/` is still an empty placeholder, and anything else written there is not a deliverable |
 | This CSV into `data/` or `results/data/` | one row = one bug's **conclusion**, to be compared with others → `data/`; the unified comparison master table of 19 → `results/data/`; per-run detail → the case's `results/` |
 | Script into `harness/` or the case's `scripts/` | still runnable after swapping the bug number → `harness/`; hard-wired to one bug's commit or path → inside the case |
 | Figure into `report/figures/` or the case's `results/figures/` | data from a single bug → the case; several bugs combined → `report/figures/` |

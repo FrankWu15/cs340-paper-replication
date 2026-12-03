@@ -35,7 +35,9 @@ Artifacts: `ALL/11-28/minimal-blocking/` (`run_all.sh`, `results.csv` with 50 ro
 > 50 rounds **are not in the clone**. What can be checked in the clone is the same 5 cases' 10-round logs on Windows
 > (go1.26.8), under the individual case directories
 > (`code/cases/blocking/{cockroachdb-1cc69980,etcd-6873-double-lock,kubernetes-62464-20697}/`);
-> the Linux re-check concludes "Table 8 stays 6/11", so no number that enters a table is affected.
+> the Linux re-check concludes "Table 8 stays 6/11 across all measured cases", so no number that enters a table is
+> affected. Note the framing used in this batch record is the old one: of those 11 measured cases, 5 are **outside** the
+> paper's 41, so the paper-comparable row is **1/6** — see `COMPLETION-STATUS.md` §3 for the three-group split.
 
 ---
 
@@ -67,7 +69,7 @@ Artifacts: `code/cases/non-blocking/boltdb-341/logs/vm-1128/` (`SUMMARY.md`, two
 
 | Table | Old | New | Upstream subset |
 |---|---|---|---|
-| Table 8 (deadlocks) | 6/11 (upstream 1/6) | unchanged | **1 / 6** |
+| Table 8 (deadlocks) | 6/11 across all measured (upstream 1/6) | unchanged | **1 / 6** — the only comparable row |
 | Table 12 (`-race`) | 3/6, later 5/8 | **5/9** | **1 / 4** |
 
 **Accounting discipline**:
