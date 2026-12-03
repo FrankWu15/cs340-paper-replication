@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 470" width="780" height="470" font-family="Helvetica,Arial,sans-serif">
+<title>Figure 2 - usages of shared-memory primitives over time</title>
+<desc>Share of shared-memory synchronisation primitives (of all primitives) per quarter, six applications, Feb 2015 to May 2018, replicated from the paper's Figure 2.</desc>
 <rect width="780" height="470" fill="#ffffff"/>
 <text x="30" y="34" font-size="17" font-weight="bold" fill="#1a202c">Figure 2. Usages of shared-memory primitives over time</text>
 <text x="30" y="55" font-size="12" fill="#4a5568">proportion of shared-memory primitives over all primitives (this work: 6 applications x 14 quarters)</text>

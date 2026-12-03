@@ -21,22 +21,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Scope note
-
-1. The MIT license above covers only the material authored by this group:
-   reproduction drivers, harness scripts, analysis scripts (code/analysis,
-   code/tools), experiment data, figures, and documentation.
-
-2. Upstream source code is NOT redistributed in this repository. The six
-   repositories pinned in data/repo.lock.tsv (boltdb/bolt, etcd-io/etcd,
-   grpc/grpc-go, moby/moby, cockroachdb/cockroach, kubernetes/kubernetes) are
-   cloned locally by code/harness/00_setup_repos.sh and remain under their own
-   licenses (boltdb: MIT; etcd: Apache-2.0; grpc-go: Apache-2.0; moby: Apache-2.0;
-   cockroach: CockroachDB Community License / BSL; kubernetes: Apache-2.0).
-   Anyone re-running this replication must comply with those licenses.
-
-3. The paper "Understanding Real-World Concurrency Bugs in Go" (ASPLOS'19) and
-   its artifact are not redistributed either; see the links in README.md.

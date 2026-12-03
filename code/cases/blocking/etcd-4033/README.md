@@ -74,4 +74,8 @@ for the fixed side.
 
 ## Significance for the Paper
 
-- Counts in the 41-bug denominator (blocking), taking etcd from 3/13 → 4/13 and the total from 14/41 → 15/41.- This one is a **bare process with 3 nodes on one machine**, without the real server's resident IO goroutines; running the built-in deadlock detector (`checkdead()`) on it would very likely report `all goroutines are asleep` like `boltdb#392`, which could serve as a second detection point for Table 8's `real-repo` row (currently 1/6).
+- Counts in the 41-bug denominator (blocking), and it is one of the six in-set etcd blocking cases this repository adds.
+- This one is a **bare process with 3 nodes on one machine**, without the real server's resident IO goroutines; running
+  the built-in deadlock detector (`checkdead()`) on it would very likely report `all goroutines are asleep` like
+  `boltdb#392`, which could serve as a second detection point for Table 8's `real-repo` row (currently 1/6). It has
+  **not** been run through the P5 detector, so it is in neither the numerator nor the denominator.

@@ -1,7 +1,9 @@
 # Reproduction Status Table (CS340)
 
-> Sources: `data/repro_targets.csv` (the paper's 41 targets) × `results/data/repro_summary.csv` (the repository's 33 reproduction records),
-> intersected. Generated 2026-11-22, against `origin/main` after `a4eccbd`.
+> Sources: `data/repro_targets.csv` (the paper's 41 targets) × `results/data/repro_summary.csv` (35 rows over 33 case
+> directories), intersected. First generated 2026-11-22 after `a4eccbd`; **content updated through 2026-11-28**
+> (the 11-25 detector batch and the 11-28 `boltdb#341` re-run), so the dates in the body can be later than the
+> generation date of the first draft. If a number here disagrees with the CSV, the CSV wins.
 > The recomputation procedure is in "Definitions" at the end; every number here can be recomputed from it.
 
 ---
@@ -107,9 +109,9 @@ the numerator.
 in the artifact's original labelling. **The rows cannot be deleted** (that would lose cause_group information); the
 count treats it as 1 by uid.
 
-**Where 24 comes from.** Intersecting the 33 records in `repro_summary.csv` with the 41 targets by bug number.
+**Where 24 comes from.** Intersecting the 35 rows in `repro_summary.csv` (33 directories) with the 41 targets by bug number or `uid` — one target, `boltdb@7fb06fee`, has no `BugID` in the artifact and is matched by `uid`.
 `repro_summary.csv` originally held only 27 rows; the 6 etcd cases from the 11-18 and 11-21 batches sat separately in
-`repro_summary_1118.csv` / `repro_summary_1121.csv` and were merged on 2026-11-22. Another 9 records fall outside the
+`repro_summary_1118.csv` / `repro_summary_1121.csv` and were merged on 2026-11-22. Another 11 bug points, in 9 directories, fall outside the
 41 (`defdb743c`, `1cc69980`, etcd#6873, etcd double-lock, k8s#62464, #20697, etcd#4997, grpc#1546, k8s#9926,
 docker `0d9e543`, Moby#16309) and **must not be counted in the numerator**.
 

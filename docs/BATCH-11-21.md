@@ -25,7 +25,8 @@ All three are inside the 41 in `repro_targets.csv` and count directly in the den
 | etcd | 3/13 | **6/13** |
 
 `results/data/repro_summary_1121.csv` holds this batch's 3 rows, with the same fields as `repro_summary_1118.csv`.
-On 2026-11-22 both batches' 6 rows were merged into `results/data/repro_summary.csv`, 33 rows in the master table;
+On 2026-11-22 both batches' 6 rows were merged into `results/data/repro_summary.csv`, 33 rows in the master table at
+that time (35 as of 2026-12-02, after the two rows for `moby-0d9e543` and `moby-2d21996` were added);
 the item-by-item list is in [`REPRODUCTION-TABLE.md`](REPRODUCTION-TABLE.md).
 
 > The "7 supplementary cases" batch later the same day (docker 4 + kubernetes 2 + cockroachdb 1, marked † under
@@ -110,8 +111,13 @@ gRPC-Go `f6692351` (2018-05-21) official benchmark, cross-compiled for linux/amd
 | **qps_unconstrained** | **1000** | **client** | **1019** | **201.46** | **5.06** |
 | qps_unconstrained | 1000 | server | 14 | 6.36 | 2.20 |
 
-**The ratio column is replicated**: 1000 concurrency → 1019 goroutines, ÷201.46 = 5.06 ≈ gRPC-C's thread pool of 5
-threads, self-consistent.
+**The ratio column appeared replicated** (corrected below): 1000 concurrency → 1019 goroutines, ÷201.46 = 5.06 ≈
+gRPC-C's thread pool of 5 threads, self-consistent.
+
+> **Correction (2026-12-02).** The sentence above overclaims. 5.06 is a *back-derivation* from the paper's ratio,
+> not a measurement: the C side never built, so the 5-thread denominator is assumed. The measured Go-to-Go ratio is
+> 1019/7 = 145.57, 27.7% below 201.46, and the ratio column is now booked as **not replicated**. See
+> `report/appendix/table3_dynamic.md` §3 and `docs/COMPLETION-STATUS.md` item 9.
 
 **The lifetime column is not replicable**: measured averages 9.17% (client) / 6.12% (server), against the paper's
 63.65% / 76.97%. The reason is that the local loopback sustains 3,940 RPS with short-lived goroutines forming the vast

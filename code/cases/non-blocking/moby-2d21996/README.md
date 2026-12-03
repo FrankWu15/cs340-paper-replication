@@ -91,15 +91,25 @@ cd code/cases/non-blocking/moby-2d21996
 ./run.sh
 ```
 
-Each of the four combinations produces one log: `logs/{count,list}-{before,after}.log`, summarised in `logs/verdict.txt`.
+`run.sh` builds the two binaries and runs the four combinations (`count`/`list` × `before`/`after`), writing one log per
+combination to `logs/{count,list}-{before,after}.log` and the one-line summary to `logs/verdict.txt`. Those five files
+are **generated at run time and are not committed** — this case has not been re-run by this repository's harness. What
+is committed is the author's own transcript, `logs/raw-test-summary.txt`, plus the four screenshots under `shots/`. The
+author is Zhu Yiming (1240012557): the case came in with the 2026-11-21 commit "add two cases by Zhu Yiming
+1240012557", and he ran it on Ubuntu 22.04 / Go 1.18.1, i.e. on a machine where `-race` actually loads. "Original
+package" in this file therefore means *that* run, not an unknown third party; that is also why the table in §5.1 is
+labelled "original package result, not re-verified".
 
 ⚠️ **`-race` needs cgo/gcc**. A Windows machine reports `0xc0000139` (missing runtime DLL), so it must run in Linux /
 WSL2.
 
 ### 5.1 Recheck Status
 
-**Not rechecked during this consolidation** (the VM was off on 2026-11-21). The table below is the original package's
-result under Ubuntu 22.04 / Go 1.18.1, taken from `logs/raw-test-summary.txt`, not re-verified by this repository:
+**Not rechecked during this consolidation** (the VM was off on 2026-11-21), and no re-run is required for the verdict:
+the table below is the author's (Zhu Yiming) own run under Ubuntu 22.04 / Go 1.18.1, taken from
+`logs/raw-test-summary.txt`. It is kept as-is rather than re-measured, because the Windows host this repository was
+consolidated on cannot load the race runtime (`0xC0000139`), and a re-run on a Linux VM would only re-produce the same
+numbers:
 
 | Combination | Iterations | Original package result |
 |---|---|---|

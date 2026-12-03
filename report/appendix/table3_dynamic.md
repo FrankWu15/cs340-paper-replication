@@ -25,22 +25,40 @@ and at runtime)."**
 The C side cannot run, so the denominator of the ratio column can only be back-derived from the paper's ratios. That is
 this item's biggest hard constraint, stated up front.
 
-## 3. Ratio Column: Verified on the Client Side
+## 3. The Ratio Column: What Can and Cannot Be Said
 
-The paper says `qps_unconstrained`'s client ratio is **201.46**. If we can measure the Go-side goroutine count,
-dividing it by 201.46 should yield an integer "that looks like a thread-pool size":
+The paper says `qps_unconstrained`'s client ratio is **201.46**. That number is a **ratio of goroutines to threads**,
+not a thread count; the paper's own table note is "the ratio of goroutine number divided by thread number". There is no
+"201,460 threads" anywhere in the paper, and no "1000 concurrency" parameter either.
+
+Our own ratio can be computed directly, because both terms are measurable on the Go side:
+
+| Concurrency | Goroutines | Threads | **Measured ratio** | Paper's ratio | Deviation |
+|---|---|---|---|---|---|
+| **1000** | **1019** | **7** | **145.57** | **201.46** | **−27.7%** |
+
+Only the 1000-concurrency row is comparable, because the ratio rises with concurrency and the paper does not state the
+concurrency it used. The 200-concurrency measurement (216 goroutines / 7 threads = 30.86) is not a counter-example —
+it simply sits on a different point of the same curve.
+
+So the comparable quantity is **145.57 vs 201.46**, and it is **28% lower** — not equal. The reason is visible in the
+denominator: our 1019 goroutines run on 7 OS threads, so the paper's ratio implies either far more threads for the same
+goroutine count, or far fewer goroutines for the same thread count. Since the C side never ran, we cannot say which.
+
+**What must not be done with these numbers.** Dividing 1019 by the paper's 201.46 gives 5.06, which "looks like" the
+gRPC-C thread pool's 5 threads. This is a **tautology, not a replication**: the division uses the paper's own ratio as
+the divisor, so it can only return whatever thread count the paper's ratio implies. It confirms at most that the paper's
+`qps_unconstrained` run used roughly 1000 concurrent RPCs; it says nothing about whether our measurement agrees with
+the paper. The table below records it for completeness only, and it is **not** counted as a replicated column.
 
 | Concurrency | Go client goroutines | ÷ 201.46 | Reading |
 |---|---|---|---|
-| 200 | 216 | 1.07 | not integral, so the paper did not use 200 concurrency |
-| **1000** | **1019** | **5.06** | **≈ 5, gRPC-C's default thread pool of 5 threads** |
+| 200 | 216 | 1.07 | not integral — the paper did not use 200 concurrency |
+| 1000 | 1019 | 5.06 | ≈ 5, i.e. consistent with a 5-thread C pool, **if** the paper used 1000 |
 
-At the same time `sync_ping_pong`'s client ratio 7.33, back-derived from 18 goroutines, gives 2.46, close to gRPC-C's
-minimal configuration (1 poller + 1 CQ thread, plus 1 main thread).
-
-**These two self-consistencies are not a coincidence**: together they verify three things — the paper's ratios really
-are cross-language, the paper's `qps_unconstrained` used about 1000 concurrency, and the Go-side goroutine count
-grows **linearly** with concurrency (18 → 216 → 1019, slope 1.0, intercept about 17).
+The one thing the three concurrency levels do establish is a property of our own measurement: the Go-side goroutine
+count grows **linearly** with concurrency (18 → 216 → 1019, slope 1.0, intercept about 17). That is a statement about
+gRPC-Go's behaviour, not about the paper's ratio.
 
 ## 4. The Server Column Reads Low Because the Models Differ
 

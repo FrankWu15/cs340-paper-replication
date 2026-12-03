@@ -3,7 +3,7 @@
 ## 1. Six Repositories Aligned Exactly to the Paper (cut-off 2018-05-21)
 
 `--before` is half-open, and the paper's counts fall between "end of 5-20" and "all of 5-21", which means the sampling
-instant was during 5-21. `code/repro/scripts/00_pin_exact.sh` walks back along first-parent computing
+instant was during 5-21. `code/harness/00_pin_exact.sh` walks back along first-parent computing
 `rev-list --count`, locating per repository the commit whose count equals the paper's:
 
 | Project     | commit         | Date       | Commits | Paper | Difference |
@@ -52,5 +52,5 @@ When a row is marked both shared and message, it counts as message (as in the pa
 
 ---
 
-Reproduction commands: `cd code && ./run.sh parse` (artifact → the 7 CSVs under `code/repro/data/`), `./run.sh env-report`
+Reproduction commands: `bash code/harness/run.sh parse` (artifact → the 7 CSVs under `data/`), `bash code/harness/run.sh env-report`
 (environment summary).

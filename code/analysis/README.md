@@ -26,7 +26,7 @@ Not numbered with the Go-side pipeline; each has its own directory containing sc
 |---|---|---|
 | `grpc-c-creation/` | counts gRPC-C thread creation sites, verifying Table 2's row 7 with 5 and 0.03/KLOC | creation-site list, version sensitivity (v1.10/1.11/1.12/1.20) |
 | `grpc-c-primitives/` | counts gRPC-C's `gpr_mu_*` calls, verifying §3.2's 746 | 746 exact hit, C vs Go comparison table |
-| `table3-dynamic/` | measures runtime goroutine counts, verifying Table 3's 201.46 ratio | 1000 concurrency → 1019 goroutines, ratio 5.06 |
+| `table3-dynamic/` | measures runtime goroutine counts and compares them with Table 3's 201.46 ratio | 1000 concurrency → 1019 goroutines / 7 threads = **145.57** (−27.7% vs 201.46); the C side was never built, so the ratio is not independently reproduced |
 
 ## Known Conclusions (do not recompute these three)
 
@@ -36,5 +36,11 @@ Not numbered with the Go-side pipeline; each has its own directory containing sc
 
 ## Dependencies
 
-Python 3 (`openpyxl`), `code/tools/goast` (built with `go build ./...` then placed in `bin/`).
+Python 3 (standard library only) and `code/tools/goast` (built with `go build ./...` then placed in `bin/`).
+
+One optional exception: `extract_fig23.py` needs `pymupdf` (imported as `fitz`) to recover the curves from the paper's
+PDF. It is the only third-party package in `code/analysis/`, and it is not needed to recompute anything that is already
+committed — the digitised curves ship as `data/fig2_paper_raw.csv` / `data/fig3_paper_raw.csv`. `00_parse_artifact.py`
+deliberately does **not** use `openpyxl`: an xlsx is zip + XML, parsed with the standard library.
+
 Before running, use `00_setup_repos.sh` + `00_pin_exact.sh` to pin the 6 repositories to the paper's commits.
