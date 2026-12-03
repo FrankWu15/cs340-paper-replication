@@ -75,4 +75,4 @@ Of the three layers of meaning in the paper's sentence, two hold:
 - **Density**: 5.3 vs 14.8 — a single number only holds with the paper's mixed denominators; under unified definitions the ratio lands between 2.9 and 3.2, consistent in direction and order of magnitude, but the specific factor 2.8 cannot be cited.
 
 Outputs: `data/grpc-c_v*.json` (item-by-item counts for the four versions), `data/grpc-c_versions.csv`,
-`data/grpc_c_vs_go.csv` (including the paper's rows). Reproduction commands are in `code/cases/grpc-c-primitives/README.md`.
+`data/grpc_c_vs_go.csv` (including the paper's rows). Reproduction commands are in `code/analysis/grpc-c-primitives/README.md`.

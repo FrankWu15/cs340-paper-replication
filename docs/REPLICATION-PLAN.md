@@ -532,7 +532,7 @@ must state clearly "recomputed from the artifact's per-bug labels (recount), not
 
 ```
 repro/                                    ← the actual delivery became code/ data/ docs/ report/ results/
-├── replication-plan.md      # this document            ✅ docs/original-group-README.md keeps the old README
+├── replication-plan.md      # this document            ✅ docs/archive/original-group-README.md keeps the old README
 ├── README.md                # the operating manual (command level)  ✅ but three gaps: clean-machine steps, expected output, runtime
 ├── go.mod                   # tools/goast module (standard library only)  ✅
 ├── config/apps.yaml         # project list / keywords / primitive definitions / snapshot time  🟡 folded into code/analysis/local.env and script constants

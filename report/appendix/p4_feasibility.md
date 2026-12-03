@@ -75,7 +75,7 @@ If the paper had used subject matching, these could never have entered the manua
 the full-text convention gives 4,544 (covering these 5, but with a total 41% too high), which shows the paper has
 further undescribed filtering conditions.
 
-> **Conclusion: one cannot claim to have replicated the paper's funnel on the strength of "−3.3%".** See `report/p1_limitation.md` for details.
+> **Conclusion: one cannot claim to have replicated the paper's funnel on the strength of "−3.3%".** See `report/appendix/p1_limitation.md` for details.
 
 ## 5. Tier A Does Not Mean "Runs Straight Away"
 

@@ -33,7 +33,7 @@ instant was during 5-21. `code/harness/00_pin_exact.sh` walks back along first-p
 | blocking     |       21 |       12 |    52 |    21 |
 | non-blocking |       23 |       26 |    37 |    20 |
 
-The blanks are as the original table stands; there is no value to fill in (see `report/p4_feasibility.md` §3).
+The blanks are as the original table stands; there is no value to fill in (see `report/appendix/p4_feasibility.md` §3).
 
 ## 4. Self-Check of the Cause Dimension
 

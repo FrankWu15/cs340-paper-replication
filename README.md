@@ -26,7 +26,7 @@ what does and does not live in the repository, so that a reader does not mistake
 | Deliverable | Required by | State in this repository |
 |---|---|---|
 | Code, data, per-case evidence | weekly repository check | ✅ complete — `code/`, `data/`, `results/`, `report/appendix/`, `report/figures/` |
-| Final report (English, PDF) | course submission | **not kept here by design** — submitted outside the repository; the eleven appendix files it is assembled from are in `report/appendix/` |
+| Final report (English, PDF) | course submission | **not kept here by design** — submitted outside the repository; the eleven appendix reports it is assembled from are in `report/appendix/` |
 | Presentation deck (PPT or PDF, page numbers) | `docs/PRESENTATION-REQUIREMENTS.md` | **not kept here by design** — structure requirements are in `docs/PRESENTATION-REQUIREMENTS.md` |
 | `v1.0` tag | `docs/GAP-LIST.md` item A1 | ❌ **not yet created** — only the process tags `pre-unify-2026-11-14` and `backup/before-rollback` exist |
 
@@ -299,7 +299,7 @@ owners and symptoms are in [code/cases/README.md](code/cases/README.md).
 │   └── archive/original-group-README.md   the pre-merge README, kept for provenance only (banner-marked as historical)
 ├── report/
 │   ├── README.md        index of the appendix set and the mapping number → script → data
-│   ├── appendix/        eleven appendix files: P0/P1/P2/P4/P6, the P4 boltdb rerun, Table 3, Tables 6–11, Fig 2/3, gRPC-C comparison, Xu's rerun report
+│   ├── appendix/        eleven appendix reports (plus one summary CSV): P0/P1/P2/P4/P6, the P4 boltdb rerun, Table 3, Tables 6–11, Fig 2/3, gRPC-C comparison, Xu's rerun report
 │   └── figures/         Fig 2 / Fig 3 / Fig 4 as SVG, plus the paper's own Fig 4 for comparison
 └── results/
     ├── data/            repro_summary.csv (35 rows / 33 directories / 35 bug points), p5_checklist.csv,
@@ -545,7 +545,7 @@ Supporting files (not cases): `code/cases/README.md` (per-item owners and sympto
 | `data/grpc_c_creation_sites.csv`, `data/table3_dynamic.csv` | gRPC-C thread creation sites, measured dynamic goroutines for Table 3 |
 | `results/data/repro_summary.csv` | machine-readable master table: 35 rows over 33 directories and 35 bug points |
 | `results/attempts-11-21/` | 3 negative results (etcd#3593/#8183/#3060, attempted, not reproduced, not counted) **plus 1 `METHOD_BLOCKED` record** for etcd#6278 — the integration framework would not start, the bug was later reproduced another way and is counted in the 24. See `results/attempts-11-21/README.md` |
-| `report/appendix/*.md`, `report/figures/*.svg` | eleven appendix files (P0/P1/P2/P4/P6, the P4 boltdb rerun, Table 3, Tables 6–11, Fig 2/3, the gRPC-C comparison, Xu Ruxuan's rerun report) and figures |
+| `report/appendix/*.md`, `report/figures/*.svg` | eleven appendix reports plus one summary CSV (P0/P1/P2/P4/P6, the P4 boltdb rerun, Table 3, Tables 6–11, Fig 2/3, the gRPC-C comparison, Xu Ruxuan's rerun report) and figures |
 | `docs/{PLACEMENT,MIGRATION,ENVIRONMENT,COMPLETION-STATUS,P5-CHECKLIST,REPRODUCTION-TABLE,GAP-LIST,REPLICATION-PLAN,PRESENTATION-REQUIREMENTS,BATCH-11-18,BATCH-11-21,BATCH-11-25,BATCH-11-28}.md` | placement rules, relocation cross-reference, environment notes, item-by-item status of the 19 experiments, the P5 checklist, 41→24 detail, gap list, replication plan, presentation breakdown, records of the four batches |
 | `docs/SEMLIII-README.md` | Xu Ruxuan's personal replication guide (4 cases, pinned environment, rerun commands, file-level changes) |
 | `scripts/{00_provision_linux.sh, xu_setup.sh, xu_run.sh, xu_env.sh, xu_environment.lock, xu.Dockerfile, tests/}` | Ubuntu provisioning and Xu Ruxuan's pinned personal environment, runners and script tests |
